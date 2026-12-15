@@ -1,5 +1,11 @@
 const { createClient } = require('@supabase/supabase-js');
 const xml2js = require('xml2js');
+const {
+  stripHtml,
+  extractFullArticle,
+  buildCleanSummary,
+  buildContextualAnalysis,
+} = require('./lib_news_extract');
 
 const url = 'https://xplbrohvzkruroghomaq.supabase.co';
 const key = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InhwbGJyb2h2emtydXJvZ2hvbWFxIiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImlhdCI6MTc5Mjg5NTEwNywiZXhwIjoyMTA4NDcxMTA3fQ.Nl07HN_5knS_GJ3Uc51svp2nbcP29uB0JsqQ6rf9-WM';
@@ -11,16 +17,7 @@ function slugify(text) {
     .replace(/[^\w\u0600-\u06FF\-]+/g, '')
     .replace(/\-\-+/g, '-')
     .replace(/^-+/, '')
-    .replace(/-+$/, '') + '-' + Math.floor(1000 + Math.random() * 9000);
-}
-
-function stripHtml(html) {
-  return (html || '')
-    .replace(/<[^>]*>?/gm, '')
-    .replace(/&nbsp;/g, ' ')
-    .replace(/&quot;/g, '"')
-    .replace(/&amp;/g, '&')
-    .trim();
+    .replace(/-+$/, '').slice(0, 75) + '-' + Math.floor(1000 + Math.random() * 9000);
 }
 
 const FEEDS = [
@@ -35,7 +32,7 @@ const FEEDS = [
   {
     category: 'azad-kashmir',
     urduCat: 'آزاد کشمیر',
-    name: 'گوگل نیوز آزاد کشمیر',
+    name: 'آزاد کشمیر نیوز ڈیسک',
     url: 'https://news.google.com/rss/search?q=%D8%A2%D8%B2%D8%A7%D8%AF+%DA%A9%D8%B4%D9%85%DB%8C%D8%B1&hl=ur&gl=PK&ceid=PK:ur',
     img: 'https://images.unsplash.com/photo-1506744038136-46273834b3fb?auto=format&fit=crop&w=1200&q=80',
     isBreaking: true
@@ -43,36 +40,36 @@ const FEEDS = [
   {
     category: 'health',
     urduCat: 'صحت',
-    name: 'طبی و صحت رہنمائی',
-    url: 'https://news.google.com/rss/search?q=%D8%B5%D8%AD%D8%AA+%D8%B7%D8%A8&hl=ur&gl=PK&ceid=PK:ur',
+    name: 'ایکسپریس صحت و طب',
+    url: 'https://www.express.pk/health/feed/',
     img: 'https://images.unsplash.com/photo-1505751172876-fa1923c5c528?auto=format&fit=crop&w=1200&q=80'
   },
   {
     category: 'technology',
     urduCat: 'ٹیکنالوجی',
-    name: 'سائنس و ٹیکنالوجی',
-    url: 'https://news.google.com/rss/search?q=%D9%B9%DB%8C%DA%A9%D9%86%D8%A7%D9%84%D9%88%D8%AC%DB%8C+%D8%B3%D8%A7%D8%A6%D9%86%D8%B3&hl=ur&gl=PK&ceid=PK:ur',
+    name: 'انڈیپینڈنٹ اردو',
+    url: 'https://www.independenturdu.com/rss.xml',
     img: 'https://images.unsplash.com/photo-1518770660439-4636190af475?auto=format&fit=crop&w=1200&q=80'
   },
   {
     category: 'sports',
     urduCat: 'کھیل',
-    name: 'کھیل و کرکٹ',
-    url: 'https://news.google.com/rss/search?q=%DA%A9%DA%BE%DB%8C%D9%84+%DA%A9%D8%B1%DA%A9%D9%B5&hl=ur&gl=PK&ceid=PK:ur',
+    name: 'ایکسپریس اسپورٹس',
+    url: 'https://www.express.pk/sports/feed/',
     img: 'https://images.unsplash.com/photo-1531415074868-036b107e775a?auto=format&fit=crop&w=1200&q=80'
   },
   {
     category: 'business',
     urduCat: 'کاروبار',
-    name: 'معیشت و کاروبار',
-    url: 'https://news.google.com/rss/search?q=%DA%A9%D8%A7%D8%B1%D9%88%D8%A8%D8%A7%D8%B1+%D9%85%D8%B9%DB%8C%D8%B4%D8%AA&hl=ur&gl=PK&ceid=PK:ur',
+    name: 'ایکسپریس بزنس و معیشت',
+    url: 'https://www.express.pk/business/feed/',
     img: 'https://images.unsplash.com/photo-1590283603385-17ffb3a7f29f?auto=format&fit=crop&w=1200&q=80'
   },
   {
     category: 'weird',
     urduCat: 'عجیب و دلچسپ',
-    name: 'عجیب و دلچسپ خبریں',
-    url: 'https://news.google.com/rss/search?q=%D8%B9%D8%AC%DB%8C%D8%A8+%D9%88+%D8%BA%D8%B1%DB%8C%D8%A8&hl=ur&gl=PK&ceid=PK:ur',
+    name: 'روزنامہ جنگ دلچسپ و عجیب',
+    url: 'https://jang.com.pk/rss/1/7',
     img: 'https://images.unsplash.com/photo-1518709268805-4e9042af9f23?auto=format&fit=crop&w=1200&q=80'
   }
 ];
@@ -91,38 +88,46 @@ async function run() {
       const items = parsed?.rss?.channel?.item;
       if (!items) continue;
       const list = Array.isArray(items) ? items : [items];
-      
+
       for (const item of list.slice(0, 3)) {
         const title = stripHtml(item.title || '');
-        const link = item.link || item.guid?._ || item.guid;
-        const desc = stripHtml(item.description || title);
-        if (!title || !link) continue;
+        const link = item.link?._ || item.link?.$?.href || item.link || item.guid?._ || item.guid;
+        const desc = stripHtml(item['content:encoded'] || item.description || title);
+        if (!title || !link || typeof link !== 'string') continue;
 
-        // check exists
-        const { data: exist } = await supabase.from('articles').select('id').eq('source_url', link).limit(1);
+        const extracted = await extractFullArticle(link, desc);
+        const finalUrl = extracted.resolvedUrl || link;
+
+        const { data: exist } = await supabase
+          .from('articles')
+          .select('id')
+          .or(`source_url.eq.${finalUrl},source_url.eq.${link}`)
+          .limit(1);
         if (exist && exist.length > 0) continue;
 
         const slug = slugify(title);
-        const content = `${title}\n\n${desc}\n\nاس پیش رفت کے حوالے سے مزید حقائق اور تصدیق شدہ تفصیلات سامنے آنے پر قارئین کو آگاہ رکھا جائے گا۔ متعلقہ انتظامیہ اور شعبہ جات کی جانب سے صورتحال کا بغور جائزہ لیا جا رہا ہے تاکہ عوام الناس کو بروقت معلومات فراہم کی جا سکیں۔`;
+        const summary = buildCleanSummary(title, extracted.fullText);
+        const analysis = buildContextualAnalysis(title, extracted.fullText, feed.category, feed.urduCat, feed.name);
+        const content = `${extracted.fullText}\n\n${analysis}`;
 
         const { data, error } = await supabase.from('articles').upsert({
           title,
           slug,
           author_name: feed.name,
           category: feed.category,
-          image_url: feed.img,
-          summary: desc.slice(0, 180) + '...',
+          image_url: extracted.extractedImageUrl || feed.img,
+          summary,
           content,
           status: 'approved',
           source_name: feed.name,
-          source_url: link,
+          source_url: finalUrl,
           published_at: item.pubDate ? new Date(item.pubDate).toISOString() : new Date().toISOString(),
           is_breaking: feed.isBreaking || false
         }, { onConflict: 'slug' }).select();
 
         if (!error && data) {
           savedCount++;
-          console.log(`[${feed.urduCat}] محفوظ: ${title.slice(0, 35)}...`);
+          console.log(`[${feed.urduCat}] محفوظ (${content.length} حروف): ${title.slice(0, 35)}...`);
         } else if (error) {
           console.error('Save error:', error.message);
         }
@@ -131,7 +136,7 @@ async function run() {
       console.error(feed.name, e.message);
     }
   }
-  console.log(`مجموعی طور پر ${savedCount} نئے مضامین اور خبریں کامیابی سے Supabase میں محفوظ ہو گئیں۔`);
+  console.log(`مجموعی طور پر ${savedCount} مکمل مضامین اور خبریں کامیابی سے Supabase میں محفوظ ہو گئیں۔`);
 }
 
 run();
