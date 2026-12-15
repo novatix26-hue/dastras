@@ -74,7 +74,10 @@ export default function Ticker({ initialArticles = [] }: TickerProps) {
           className="flex-1 min-w-0 h-full overflow-hidden flex items-center relative mx-1 sm:mx-2 [mask-image:linear-gradient(to_right,transparent,black_18px,black_calc(100%-18px),transparent)]"
           dir="rtl"
         >
-          <div className="animate-marquee flex items-center gap-8 sm:gap-10 h-full w-max shrink-0">
+          <div
+            className="animate-marquee flex items-center gap-8 sm:gap-10 h-full w-max shrink-0"
+            style={{ animationDuration: '185s' }}
+          >
             {displayArticles.map((item, idx) => (
               <Link
                 key={`${item.id || 'tick'}-${idx}`}
