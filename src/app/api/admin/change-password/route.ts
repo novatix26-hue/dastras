@@ -1,20 +1,38 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
-
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://xplbrohvzkruroghomaq.supabase.co';
-const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InhwbGJyb2h2emtydXJvZ2hvbWFxIiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImlhdCI6MTc5Mjg5NTEwNywiZXhwIjoyMTA4NDcxMTA3fQ.Nl07HN_5knS_GJ3Uc51svp2nbcP29uB0JsqQ6rf9-WM';
-
-const supabaseAdmin = createClient(supabaseUrl, serviceRoleKey);
+import {
+  getAdminSessionFromRequest,
+  getSupabaseAnonKey,
+  getSupabaseUrl,
+  isAllowedAdminEmail,
+} from '@/lib/adminAuth';
 
 export async function POST(request: Request) {
   try {
-    const body = await request.json();
-    const { email, currentPassword, newPassword } = body;
-
-    if (!email || !currentPassword || !newPassword) {
+    const session = getAdminSessionFromRequest(request);
+    if (!session) {
       return NextResponse.json(
-        { success: false, message: 'تمام فیلڈز (ای میل، موجودہ پاس ورڈ اور نیا پاس ورڈ) لازمی ہیں' },
+        { success: false, message: 'غیر مجاز رسائی: براہ کرم پہلے ایڈمن اکاؤنٹ سے لاگ ان کریں۔' },
+        { status: 401 }
+      );
+    }
+
+    const body = await request.json();
+    const email = String(body?.email || session.email).trim().toLowerCase();
+    const currentPassword = String(body?.currentPassword || '');
+    const newPassword = String(body?.newPassword || '');
+
+    if (!currentPassword || !newPassword) {
+      return NextResponse.json(
+        { success: false, message: 'موجودہ پاس ورڈ اور نیا پاس ورڈ دونوں لازمی ہیں۔' },
         { status: 400 }
+      );
+    }
+
+    if (!isAllowedAdminEmail(email) || email !== session.email.toLowerCase()) {
+      return NextResponse.json(
+        { success: false, message: 'صرف لاگ ان شدہ ایڈمن اپنا پاس ورڈ تبدیل کر سکتا ہے۔' },
+        { status: 403 }
       );
     }
 
@@ -25,36 +43,50 @@ export async function POST(request: Request) {
       );
     }
 
-    // 1. پہلے موجودہ پاس ورڈ کی توثیق کریں
-    const clientSupabase = createClient(supabaseUrl, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || serviceRoleKey);
-    const { data: authData, error: authError } = await clientSupabase.auth.signInWithPassword({
+    const supabaseUrl = getSupabaseUrl();
+    const anonKey = getSupabaseAnonKey();
+    const authClient = createClient(supabaseUrl, anonKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+
+    // موجودہ پاس ورڈ کی سخت توثیق
+    const { data: authData, error: authError } = await authClient.auth.signInWithPassword({
       email,
       password: currentPassword,
     });
 
-    let userId = authData?.user?.id;
-
-    // اگر یوزر موجود ہے لیکن پاس ورڈ غلط ہے تو مسترد کریں
-    if (authError && !authData?.user) {
-      // چیک کریں کہ آیا یہ نوواٹکس یا الفاران ای میل ہے
-      const { data: userList } = await supabaseAdmin.auth.admin.listUsers();
-      const matchedUser = userList?.users?.find(u => u.email?.toLowerCase() === email.toLowerCase());
-      
-      if (!matchedUser) {
-        return NextResponse.json(
-          { success: false, message: 'موجودہ ای میل یا پاس ورڈ درست نہیں ہے' },
-          { status: 401 }
-        );
-      }
-      userId = matchedUser.id;
+    if (authError || !authData?.user || !authData?.session) {
+      return NextResponse.json(
+        { success: false, message: 'موجودہ پاس ورڈ درست نہیں ہے' },
+        { status: 401 }
+      );
     }
 
-    if (userId) {
-      // 2. Supabase Auth میں پاس ورڈ تبدیل کریں
-      const { error: updateError } = await supabaseAdmin.auth.admin.updateUserById(userId, {
+    // پاس ورڈ اپڈیٹ: اگر سروس رول کی دستیاب ہو تو admin API ورنہ صارف کے اپنے سیشن سے updateUser
+    const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+    if (serviceRoleKey) {
+      const adminClient = createClient(supabaseUrl, serviceRoleKey, {
+        auth: { persistSession: false, autoRefreshToken: false },
+      });
+      const { error: updateError } = await adminClient.auth.admin.updateUserById(authData.user.id, {
         password: newPassword,
       });
-
+      if (updateError) {
+        return NextResponse.json(
+          { success: false, message: `پاس ورڈ تبدیل کرنے میں خرابی: ${updateError.message}` },
+          { status: 500 }
+        );
+      }
+    } else {
+      const userClient = createClient(supabaseUrl, anonKey, {
+        auth: { persistSession: false, autoRefreshToken: false },
+        global: {
+          headers: { Authorization: `Bearer ${authData.session.access_token}` },
+        },
+      });
+      const { error: updateError } = await userClient.auth.updateUser({
+        password: newPassword,
+      });
       if (updateError) {
         return NextResponse.json(
           { success: false, message: `پاس ورڈ تبدیل کرنے میں خرابی: ${updateError.message}` },

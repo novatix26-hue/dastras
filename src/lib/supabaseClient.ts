@@ -126,11 +126,12 @@ export async function getArticleBySlug(slug: string): Promise<Article | null> {
 
   if (isSupabaseConfigured && supabase) {
     try {
-      // 1. سب سے پہلے articles جدول میں چیک کریں
+      // 1. سب سے پہلے articles جدول میں چیک کریں (صرف منظور شدہ مضامین عوامی طور پر کھل سکیں)
       const { data, error } = await supabase
         .from('articles')
         .select('*')
         .in('slug', possibleSlugs)
+        .or('status.eq.approved,status.is.null')
         .limit(1);
 
       if (!error && data && data.length > 0) {
@@ -542,11 +543,12 @@ export async function getNewsArticleBySlug(slug: string): Promise<NewsArticle | 
         return data[0] as NewsArticle;
       }
 
-      // articles جدول میں بھی دیکھ لیں اگر news_articles میں نہ ملے
+      // articles جدول میں بھی دیکھ لیں اگر news_articles میں نہ ملے (صرف منظور شدہ)
       const { data: artData } = await supabase
         .from('articles')
         .select('*')
         .in('slug', possibleSlugs)
+        .or('status.eq.approved,status.is.null')
         .limit(1);
 
       if (artData && artData.length > 0) {

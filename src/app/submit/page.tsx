@@ -2,8 +2,6 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
-import { submitArticle } from '@/lib/supabaseClient';
-import { generateSlug } from '@/lib/utils';
 import { ArticleCategory } from '@/lib/types';
 import { useToast } from '@/components/Toast';
 import { 
@@ -49,22 +47,27 @@ export default function SubmitArticlePage() {
     setLoading(true);
 
     try {
-      const slug = generateSlug(title);
-      const res = await submitArticle({
-        title: title.trim(),
-        slug,
-        author_name: authorName.trim(),
-        category,
-        image_url: imageUrl.trim() || 'https://images.unsplash.com/photo-1585829365295-ab7cd400c167?auto=format&fit=crop&w=1200&q=80',
-        summary: summary.trim() || content.trim().slice(0, 140) + '...',
-        content: content.trim(),
+      const response = await fetch('/api/submit-article', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: title.trim(),
+          author_name: authorName.trim(),
+          category,
+          image_url:
+            imageUrl.trim() ||
+            'https://images.unsplash.com/photo-1585829365295-ab7cd400c167?auto=format&fit=crop&w=1200&q=80',
+          summary: summary.trim() || content.trim().slice(0, 140) + '...',
+          content: content.trim(),
+        }),
       });
+      const res = await response.json();
 
-      if (res.success) {
+      if (response.ok && res.success) {
         setIsSubmitted(true);
         showToast(res.message, 'success');
       } else {
-        showToast('مضمون جمع کروانے میں دشواری ہوئی۔ دوبارہ کوشش کریں۔', 'error');
+        showToast(res.message || 'مضمون جمع کروانے میں دشواری ہوئی۔ دوبارہ کوشش کریں۔', 'error');
       }
     } catch (err) {
       console.error(err);

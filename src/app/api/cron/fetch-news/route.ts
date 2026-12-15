@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { parseStringPromise } from 'xml2js';
+import { getAdminSessionFromRequest } from '@/lib/adminAuth';
 import { checkNewsArticleExists, insertArticleDirect, insertNewsArticle } from '@/lib/supabaseClient';
 import {
   extractFullArticleFromUrl,
@@ -214,7 +215,9 @@ async function handleFetchNews(request: Request) {
   const customSecret = request.headers.get('x-cron-secret');
   const expectedSecret = process.env.CRON_SECRET;
 
+  const adminSession = getAdminSessionFromRequest(request);
   const isAuthorized =
+    Boolean(adminSession) ||
     !expectedSecret ||
     cronHeader === `Bearer ${expectedSecret}` ||
     customSecret === expectedSecret ||

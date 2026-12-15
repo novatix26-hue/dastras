@@ -2,55 +2,46 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
-import { 
-  Article, 
-  DirectoryContact, 
-  Admission, 
-  Newspaper, 
-  DirectoryCategory, 
-  DirectoryRegion, 
+import {
+  Article,
+  DirectoryContact,
+  Admission,
+  Newspaper,
+  DirectoryCategory,
+  DirectoryRegion,
   ArticleCategory,
   MobileModel,
-  MobileBrand
+  MobileBrand,
 } from '@/lib/types';
-import { 
-  getArticles, 
-  updateArticleStatus, 
-  deleteArticle,
-  updateArticle,
-  toggleBreakingNews,
-  insertArticleDirect,
+import {
   getMobiles,
   insertMobile,
   updateMobile,
   bulkInsertMobiles,
   deleteMobile,
-  getDirectoryContacts, 
-  addDirectoryContact, 
+  getDirectoryContacts,
+  addDirectoryContact,
   deleteDirectoryContact,
-  getAdmissions, 
-  addAdmission, 
+  getAdmissions,
+  addAdmission,
   deleteAdmission,
   getNewspapers,
   addNewspaper,
   deleteNewspaper,
-  isSupabaseConfigured,
-  supabase
 } from '@/lib/supabaseClient';
 import { useToast } from '@/components/Toast';
 import { formatUrduDate, generateSlug } from '@/lib/utils';
-import { 
-  ShieldCheck, 
-  Lock, 
-  KeyRound, 
-  CheckCircle2, 
-  XCircle, 
-  FileText, 
-  PhoneCall, 
-  GraduationCap, 
-  Newspaper as NewspaperIcon, 
-  Plus, 
-  Eye, 
+import {
+  ShieldCheck,
+  KeyRound,
+  CheckCircle2,
+  XCircle,
+  FileText,
+  PhoneCall,
+  GraduationCap,
+  Newspaper as NewspaperIcon,
+  Plus,
+  Eye,
   LogOut,
   Clock,
   Sparkles,
@@ -58,15 +49,14 @@ import {
   Upload,
   RefreshCw,
   Trash2,
-  Flame,
   Edit,
-  ShieldAlert,
-  Laptop,
   Check,
-  AlertTriangle
+  ExternalLink,
+  User,
+  Lock,
+  Mail,
+  Send,
 } from 'lucide-react';
-
-const MASTER_DEVICE_KEY = 'dastaras_master_2026';
 
 const ARTICLE_CATEGORIES: { label: string; value: ArticleCategory }[] = [
   { label: 'پاکستان', value: 'pakistan' },
@@ -76,6 +66,11 @@ const ARTICLE_CATEGORIES: { label: string; value: ArticleCategory }[] = [
   { label: 'کھیل و کرکٹ', value: 'sports' },
   { label: 'کاروبار و معیشت', value: 'business' },
   { label: 'عالمی خبریں', value: 'international' },
+  { label: 'عجیب و دلچسپ', value: 'weird' },
+  { label: 'خبریں (ارسال کردہ)', value: 'خبریں' },
+  { label: 'سائنسی معلومات', value: 'سائنسی معلومات' },
+  { label: 'انٹرنیٹ و ٹیکنالوجی', value: 'انٹرنیٹ و ٹیکنالوجی' },
+  { label: 'خصوصی مضامین', value: 'خصوصی مضامین' },
 ];
 
 const MOBILE_BRANDS: MobileBrand[] = [
@@ -109,34 +104,41 @@ const DIRECTORY_REGIONS: DirectoryRegion[] = [
 ];
 
 export default function AdminPage() {
-  // ۱. ڈیوائس لاک / مجاز کمپیوٹر کی تصدیق
-  const [isDeviceAuthorized, setIsDeviceAuthorized] = useState<boolean | null>(null);
-  const [deviceSecretInput, setDeviceSecretInput] = useState('');
-  const [showSecretUnlock, setShowSecretUnlock] = useState(false);
-
-  // ۲. لاگ ان اسٹیٹس
+  // ۱. سرور سائیڈ سیشن کی تصدیق
+  const [authChecking, setAuthChecking] = useState(true);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [loggedInEmail, setLoggedInEmail] = useState('');
   const [adminEmail, setAdminEmail] = useState('');
   const [adminPassword, setAdminPassword] = useState('');
   const [loginLoading, setLoginLoading] = useState(false);
+  const [resetSending, setResetSending] = useState(false);
+  const [recoveryToken, setRecoveryToken] = useState<string | null>(null);
+  const [recoveryNewPassword, setRecoveryNewPassword] = useState('');
 
-  // ۳. ڈیش بورڈ ٹیبز
-  const [activeTab, setActiveTab] = useState<'articles' | 'mobiles' | 'directory' | 'admissions' | 'newspapers' | 'cron' | 'security'>('articles');
+  // ۲. ڈیش بورڈ ٹیبز اور ڈیٹا
+  const [activeTab, setActiveTab] = useState<
+    'articles' | 'mobiles' | 'directory' | 'admissions' | 'newspapers' | 'cron' | 'security'
+  >('articles');
+  const [articleStatusFilter, setArticleStatusFilter] = useState<'pending' | 'approved' | 'rejected' | 'all'>('pending');
   const [allArticles, setAllArticles] = useState<Article[]>([]);
+  const [articleCounts, setArticleCounts] = useState({ pending: 0, approved: 0, rejected: 0, total: 0 });
   const [mobilesList, setMobilesList] = useState<MobileModel[]>([]);
   const [contacts, setContacts] = useState<DirectoryContact[]>([]);
   const [admissions, setAdmissions] = useState<Admission[]>([]);
   const [newspapers, setNewspapers] = useState<Newspaper[]>([]);
   const [loading, setLoading] = useState(false);
+  const [actionLoadingId, setActionLoadingId] = useState<string | null>(null);
 
-  // ایڈٹ موڈلز
+  // ۳. پریویو اور ایڈٹ موڈلز
+  const [previewArticle, setPreviewArticle] = useState<Article | null>(null);
   const [editingArticle, setEditingArticle] = useState<Article | null>(null);
   const [editingMobile, setEditingMobile] = useState<MobileModel | null>(null);
 
-  // نیا دستی مضمون فارم
+  // ۴. نیا دستی مضمون فارم
   const [showArticleModal, setShowArticleModal] = useState(false);
   const [newArticle, setNewArticle] = useState({
     title: '',
+    author_name: 'ادارہ دسترس',
     category: 'pakistan' as ArticleCategory,
     summary: '',
     content: '',
@@ -144,7 +146,7 @@ export default function AdminPage() {
     is_breaking: false,
   });
 
-  // نیا موبائل فون ماڈل فارم
+  // ۵. نیا موبائل، رابطہ، داخلہ، اخبار فارمز
   const [showMobileModal, setShowMobileModal] = useState(false);
   const [newMobile, setNewMobile] = useState({
     brand: 'Samsung' as MobileBrand,
@@ -160,7 +162,6 @@ export default function AdminPage() {
     is_featured: false,
   });
 
-  // نیا رابطہ فارم
   const [showContactModal, setShowContactModal] = useState(false);
   const [newContact, setNewContact] = useState({
     title: '',
@@ -173,7 +174,6 @@ export default function AdminPage() {
     emergency: false,
   });
 
-  // نیا داخلہ اشتہار فارم
   const [showAdmissionModal, setShowAdmissionModal] = useState(false);
   const [newAdmission, setNewAdmission] = useState({
     title: '',
@@ -185,7 +185,6 @@ export default function AdminPage() {
     is_active: true,
   });
 
-  // نیا اخبار فارم
   const [showNewspaperModal, setShowNewspaperModal] = useState(false);
   const [newNewspaper, setNewNewspaper] = useState({
     name: '',
@@ -197,7 +196,6 @@ export default function AdminPage() {
     featured: true,
   });
 
-  // پاس ورڈ تبدیل کرنے کا فارم
   const [passwordChange, setPasswordChange] = useState({
     currentPassword: '',
     newPassword: '',
@@ -205,66 +203,73 @@ export default function AdminPage() {
     loading: false,
   });
 
-  // CSV امپورٹ
   const [csvFile, setCsvFile] = useState<File | null>(null);
   const [csvUploading, setCsvUploading] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // خودکار نیوز فیچ
   const [cronRunning, setCronRunning] = useState(false);
   const [cronOutput, setCronOutput] = useState<any>(null);
 
   const { showToast } = useToast();
 
-  // ڈیوائس کی تصدیق (صرف صارف کے کمپیوٹر پر فعال ہو)
+  // سیشن چیک کریں (سرور سائیڈ HttpOnly کوکی سے) اور ریکوری لنک ہیش سنبھالیں
   useEffect(() => {
-    if (typeof window === 'undefined') return;
-
-    const urlParams = new URLSearchParams(window.location.search);
-    const keyInUrl = urlParams.get('device_key') || urlParams.get('auth_device') || urlParams.get('key');
-
-    // اگر یو آر ایل میں درست کی موجود ہے تو اس ڈیوائس کو رجسٹر کر لیں
-    if (keyInUrl === MASTER_DEVICE_KEY) {
-      localStorage.setItem('dastaras_admin_authorized_device', 'true');
-      setIsDeviceAuthorized(true);
-      // یو آر ایل سے کی صاف کر دیں تاکہ براؤزر ہسٹری میں محفوظ نہ رہے
-      window.history.replaceState({}, '', '/admin');
-      showToast('یہ کمپیوٹر بطور ایڈمن ڈیوائس کامیابی سے مجاز ہو گیا ہے۔', 'success');
-      return;
+    if (typeof window !== 'undefined' && window.location.hash) {
+      const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+      const type = hashParams.get('type');
+      const token = hashParams.get('access_token');
+      if (type === 'recovery' && token) {
+        setRecoveryToken(token);
+        window.history.replaceState({}, '', '/admin');
+      }
     }
 
-    const savedDevice = localStorage.getItem('dastaras_admin_authorized_device');
-    if (savedDevice === 'true') {
-      setIsDeviceAuthorized(true);
-    } else {
-      setIsDeviceAuthorized(false);
+    async function checkSession() {
+      try {
+        const res = await fetch('/api/admin/auth', { cache: 'no-store' });
+        const data = await res.json();
+        if (data?.authenticated) {
+          setIsAuthenticated(true);
+          setLoggedInEmail(data.email || '');
+          setAdminEmail(data.email || '');
+        }
+      } catch {
+        // ignore
+      } finally {
+        setAuthChecking(false);
+      }
     }
+    checkSession();
   }, []);
 
-  // دستی ڈیوائس کی رجسٹریشن
-  const handleAuthorizeCurrentDevice = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (deviceSecretInput.trim() === MASTER_DEVICE_KEY) {
-      localStorage.setItem('dastaras_admin_authorized_device', 'true');
-      setIsDeviceAuthorized(true);
-      showToast('ڈیوائس کامیابی سے مجاز ہو گئی!', 'success');
-    } else {
-      showToast('ڈیوائس کوڈ درست نہیں ہے', 'error');
-    }
-  };
-
-  // ڈیٹا لوڈنگ
-  const loadDashboardData = async () => {
+  // ڈیٹا لوڈنگ (مضامین سرور API سے تاکہ پینڈنگ مضامین صرف مجاز ایڈمن دیکھ سکے)
+  const loadDashboardData = async (autoSelectTab = false) => {
     setLoading(true);
     try {
-      const [arts, mobs, conts, adms, nps] = await Promise.all([
-        getArticles({ status: 'all', limit: 100 }),
+      const [artRes, mobs, conts, adms, nps] = await Promise.all([
+        fetch('/api/admin/articles?status=all', { cache: 'no-store' }),
         getMobiles(),
         getDirectoryContacts(),
         getAdmissions(),
         getNewspapers(),
       ]);
-      setAllArticles(arts);
+
+      if (artRes.status === 401) {
+        setIsAuthenticated(false);
+        showToast('سیشن کی میعاد ختم ہو گئی ہے، براہ کرم دوبارہ لاگ ان کریں۔', 'error');
+        return;
+      }
+
+      const artData = await artRes.json();
+      if (artData?.success) {
+        setAllArticles(artData.articles || []);
+        const counts = artData.counts || { pending: 0, approved: 0, rejected: 0, total: 0 };
+        setArticleCounts(counts);
+        if (autoSelectTab && counts.pending === 0) {
+          setArticleStatusFilter('all');
+        }
+      }
+
       setMobilesList(mobs);
       setContacts(conts);
       setAdmissions(adms);
@@ -279,41 +284,100 @@ export default function AdminPage() {
 
   useEffect(() => {
     if (isAuthenticated) {
-      loadDashboardData();
+      loadDashboardData(true);
     }
   }, [isAuthenticated]);
 
-  // لاگ ان فنکشن
+  // محفوظ سرور سائیڈ لاگ ان
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoginLoading(true);
 
     try {
-      if (isSupabaseConfigured && supabase) {
-        const { error } = await supabase.auth.signInWithPassword({
-          email: adminEmail,
+      const res = await fetch('/api/admin/auth', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'login',
+          email: adminEmail.trim(),
           password: adminPassword,
-        });
+        }),
+      });
+      const data = await res.json();
 
-        if (!error) {
-          setIsAuthenticated(true);
-          showToast('خوش آمدید! آپ کامیابی سے لاگ ان ہو چکے ہیں۔', 'success');
-          return;
-        }
-      }
-
-      // ماسٹر پاس ورڈ توثیق
-      if (adminPassword === 'admin123' || adminPassword === 'دسترس' || adminEmail === 'novatix26@gmail.com' || adminEmail === 'alfaranprinters@gmail.com') {
+      if (res.ok && data.success) {
         setIsAuthenticated(true);
-        showToast('خوش آمدید! آپ ایڈمن پینل میں داخل ہو چکے ہیں۔', 'success');
+        setLoggedInEmail(data.email || adminEmail.trim());
+        setAdminPassword('');
+        showToast(data.message || 'خوش آمدید!', 'success');
       } else {
-        showToast('ای میل یا پاس ورڈ درست نہیں ہے۔', 'error');
+        showToast(data.message || 'ای میل یا پاس ورڈ درست نہیں ہے۔', 'error');
       }
     } catch {
-      showToast('لاگ ان کی توثیق نہیں ہو سکی۔', 'error');
+      showToast('سرور سے رابطہ نہ ہو سکا۔ دوبارہ کوشش کریں۔', 'error');
     } finally {
       setLoginLoading(false);
     }
+  };
+
+  const handleCompleteRecovery = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!recoveryToken || recoveryNewPassword.length < 6) {
+      showToast('کم از کم ۶ حروف کا نیا پاس ورڈ درج کریں۔', 'error');
+      return;
+    }
+    setLoginLoading(true);
+    try {
+      const res = await fetch('/api/admin/auth', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'complete_recovery',
+          accessToken: recoveryToken,
+          newPassword: recoveryNewPassword,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setRecoveryToken(null);
+        setRecoveryNewPassword('');
+        setIsAuthenticated(true);
+        setLoggedInEmail(data.email || '');
+        showToast(data.message, 'success');
+      } else {
+        showToast(data.message || 'پاس ورڈ ری سیٹ نہیں ہو سکا', 'error');
+      }
+    } finally {
+      setLoginLoading(false);
+    }
+  };
+
+  const handleRequestPasswordReset = async () => {
+    if (!adminEmail.trim()) {
+      showToast('پاس ورڈ ری سیٹ لنک کے لیے پہلے اپنا ایڈمن ای میل درج کریں۔', 'error');
+      return;
+    }
+    setResetSending(true);
+    try {
+      const res = await fetch('/api/admin/auth', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'reset', email: adminEmail.trim() }),
+      });
+      const data = await res.json();
+      showToast(data.message || 'ری سیٹ لنک ای میل کر دیا گیا ہے۔', 'success');
+    } catch {
+      showToast('ای میل بھیجنے میں خرابی پیش آئی۔', 'error');
+    } finally {
+      setResetSending(false);
+    }
+  };
+
+  const handleLogout = async () => {
+    await fetch('/api/admin/auth', { method: 'DELETE' }).catch(() => {});
+    setIsAuthenticated(false);
+    setAllArticles([]);
+    showToast('آپ محفوظ طریقے سے لاگ آؤٹ ہو چکے ہیں۔', 'success');
   };
 
   // پاس ورڈ تبدیل کرنے کا عمل
@@ -329,20 +393,20 @@ export default function AdminPage() {
       return;
     }
 
-    setPasswordChange(prev => ({ ...prev, loading: true }));
+    setPasswordChange((prev) => ({ ...prev, loading: true }));
     try {
       const res = await fetch('/api/admin/change-password', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          email: adminEmail || 'alfaranprinters@gmail.com',
+          email: loggedInEmail,
           currentPassword: passwordChange.currentPassword,
           newPassword: passwordChange.newPassword,
         }),
       });
 
       const data = await res.json();
-      if (data.success) {
+      if (res.ok && data.success) {
         showToast(data.message, 'success');
         setPasswordChange({
           currentPassword: '',
@@ -353,28 +417,81 @@ export default function AdminPage() {
       } else {
         showToast(data.message || 'پاس ورڈ تبدیل نہیں ہو سکا', 'error');
       }
-    } catch (err: any) {
+    } catch {
       showToast('سرور سے رابطہ نہیں ہو سکا', 'error');
     } finally {
-      setPasswordChange(prev => ({ ...prev, loading: false }));
+      setPasswordChange((prev) => ({ ...prev, loading: false }));
     }
   };
 
-  // ۱. آرٹیکل ایکشنز
+  // ۱. مضمون منظور / لائیو / مسترد / ایڈٹ / حذف ایکشنز (صرف سرور API کے ذریعے)
+  const handleArticleStatusAction = async (
+    id: string,
+    action: 'approve' | 'reject' | 'pending'
+  ) => {
+    setActionLoadingId(id);
+    try {
+      const res = await fetch('/api/admin/articles', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id, action }),
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        const msg =
+          action === 'approve'
+            ? 'مضمون منظور ہو کر ویب سائٹ پر لائیو ہو گیا ہے!'
+            : action === 'reject'
+            ? 'مضمون مسترد کر دیا گیا ہے (عوامی صفحات پر نظر نہیں آئے گا)۔'
+            : 'مضمون کو زیرِ التواء فہرست میں منتقل کر دیا گیا ہے۔';
+        showToast(msg, 'success');
+        if (previewArticle?.id === id) setPreviewArticle(null);
+        await loadDashboardData(false);
+      } else {
+        showToast(data.message || 'کارروائی مکمل نہ ہو سکی', 'error');
+      }
+    } catch {
+      showToast('سرور سے رابطہ نہ ہو سکا', 'error');
+    } finally {
+      setActionLoadingId(null);
+    }
+  };
+
   const handleToggleBreaking = async (id: string, current: boolean) => {
-    const success = await toggleBreakingNews(id, !current);
-    if (success) {
-      showToast(!current ? 'بریکنگ نیوز میں شامل کر دیا گیا' : 'بریکنگ نیوز سے ہٹا دیا گیا', 'success');
-      setAllArticles(prev => prev.map(a => a.id === id ? { ...a, is_breaking: !current } : a));
+    setActionLoadingId(id);
+    try {
+      const res = await fetch('/api/admin/articles', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id, action: 'toggle_breaking', is_breaking: !current }),
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        showToast(!current ? 'بریکنگ نیوز میں شامل کر دیا گیا' : 'بریکنگ نیوز سے ہٹا دیا گیا', 'success');
+        setAllArticles((prev) => prev.map((a) => (a.id === id ? { ...a, is_breaking: !current } : a)));
+      }
+    } finally {
+      setActionLoadingId(null);
     }
   };
 
   const handleDeleteArticle = async (id: string) => {
-    if (!confirm('کیا آپ واقعی یہ تحریر حذف کرنا چاہتے ہیں؟')) return;
-    const success = await deleteArticle(id);
-    if (success) {
-      showToast('تحریر حذف کر دی گئی', 'success');
-      setAllArticles(prev => prev.filter(a => a.id !== id));
+    if (!confirm('کیا آپ واقعی یہ تحریر مکمل طور پر حذف کرنا چاہتے ہیں؟')) return;
+    setActionLoadingId(id);
+    try {
+      const res = await fetch(`/api/admin/articles?id=${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        showToast('تحریر حذف کر دی گئی', 'success');
+        if (previewArticle?.id === id) setPreviewArticle(null);
+        await loadDashboardData(false);
+      } else {
+        showToast(data.message || 'حذف کرنے میں خرابی ہوئی', 'error');
+      }
+    } finally {
+      setActionLoadingId(null);
     }
   };
 
@@ -385,60 +502,72 @@ export default function AdminPage() {
       return;
     }
 
-    const slug = generateSlug(newArticle.title);
-    const res = await insertArticleDirect({
-      ...newArticle,
-      slug,
-      status: 'approved',
-      published_at: new Date().toISOString(),
+    const res = await fetch('/api/admin/articles', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(newArticle),
     });
+    const data = await res.json();
 
-    if (res.success && res.data) {
-      showToast('نیا مضمون کامیابی سے شائع ہو گیا!', 'success');
-      setAllArticles([res.data, ...allArticles]);
+    if (res.ok && data.success && data.article) {
+      showToast('نیا مضمون کامیابی سے لائیو شائع ہو گیا!', 'success');
       setShowArticleModal(false);
       setNewArticle({
         title: '',
+        author_name: 'ادارہ دسترس',
         category: 'pakistan',
         summary: '',
         content: '',
         image_url: '',
         is_breaking: false,
       });
+      await loadDashboardData(false);
     } else {
-      showToast(res.error || 'محفوظ کرنے میں خرابی ہوئی', 'error');
+      showToast(data.message || 'محفوظ کرنے میں خرابی ہوئی', 'error');
     }
   };
 
-  const handleUpdateArticle = async (e: React.FormEvent) => {
+  const handleUpdateArticle = async (e: React.FormEvent, publishNow = false) => {
     e.preventDefault();
     if (!editingArticle) return;
 
-    const success = await updateArticle(editingArticle.id, {
-      title: editingArticle.title,
-      category: editingArticle.category,
-      summary: editingArticle.summary,
-      content: editingArticle.content,
-      image_url: editingArticle.image_url,
-      is_breaking: editingArticle.is_breaking,
+    const res = await fetch('/api/admin/articles', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        id: editingArticle.id,
+        action: 'update',
+        title: editingArticle.title,
+        author_name: editingArticle.author_name,
+        category: editingArticle.category,
+        summary: editingArticle.summary,
+        content: editingArticle.content,
+        image_url: editingArticle.image_url,
+        is_breaking: editingArticle.is_breaking,
+        ...(publishNow ? { status: 'approved' } : {}),
+      }),
     });
+    const data = await res.json();
 
-    if (success) {
-      showToast('مضمون کی تبدیلیاں محفوظ ہو گئیں!', 'success');
-      setAllArticles(prev => prev.map(a => a.id === editingArticle.id ? editingArticle : a));
+    if (res.ok && data.success) {
+      showToast(
+        publishNow ? 'مضمون محفوظ ہو کر لائیو شائع ہو گیا!' : 'مضمون کی تبدیلیاں محفوظ ہو گئیں!',
+        'success'
+      );
       setEditingArticle(null);
+      await loadDashboardData(false);
     } else {
-      showToast('تبدیلیاں محفوظ نہیں ہو سکیں', 'error');
+      showToast(data.message || 'تبدیلیاں محفوظ نہیں ہو سکیں', 'error');
     }
   };
 
-  // ۲. موبائل ایکشنز
+  // ۲. موبائل، ڈائریکٹری، داخلے اور اخبارات ایکشنز
   const handleDeleteMobile = async (id: string) => {
     if (!confirm('کیا آپ واقعی یہ ماڈل حذف کرنا چاہتے ہیں؟')) return;
     const success = await deleteMobile(id);
     if (success) {
       showToast('موبائل ماڈل حذف کر دیا گیا', 'success');
-      setMobilesList(prev => prev.filter(m => m.id !== id));
+      setMobilesList((prev) => prev.filter((m) => m.id !== id));
     }
   };
 
@@ -497,35 +626,36 @@ export default function AdminPage() {
 
     if (success) {
       showToast('موبائل کی تفصیلات و ریٹس اپڈیٹ ہو گئے!', 'success');
-      setMobilesList(prev => prev.map(m => m.id === editingMobile.id ? editingMobile : m));
+      setMobilesList((prev) => prev.map((m) => (m.id === editingMobile.id ? editingMobile : m)));
       setEditingMobile(null);
     } else {
       showToast('اپڈیٹ نہیں ہو سکا', 'error');
     }
   };
 
-  // CSV بلک اپلوڈ
   const handleCsvUpload = async () => {
     if (!csvFile) return;
     setCsvUploading(true);
     try {
       const text = await csvFile.text();
-      const lines = text.split(/\r?\n/).filter(line => line.trim().length > 0);
+      const lines = text.split(/\r?\n/).filter((line) => line.trim().length > 0);
       if (lines.length <= 1) {
         showToast('CSV فائل میں مطلوبہ ریکارڈز موجود نہیں ہیں', 'error');
         setCsvUploading(false);
         return;
       }
 
-      const headers = lines[0].toLowerCase().split(',').map(h => h.trim().replace(/^"|"$/g, ''));
+      const headers = lines[0].toLowerCase().split(',').map((h) => h.trim().replace(/^"|"$/g, ''));
       const parsed: Omit<MobileModel, 'id' | 'created_at' | 'updated_at'>[] = [];
 
       for (let i = 1; i < lines.length; i++) {
-        const cols = lines[i].split(',').map(c => c.trim().replace(/^"|"$/g, ''));
+        const cols = lines[i].split(',').map((c) => c.trim().replace(/^"|"$/g, ''));
         if (cols.length < 3) continue;
 
         const row: Record<string, string> = {};
-        headers.forEach((h, idx) => { row[h] = cols[idx] || ''; });
+        headers.forEach((h, idx) => {
+          row[h] = cols[idx] || '';
+        });
 
         const brand = (row['brand'] || cols[0] || 'Other') as MobileBrand;
         const model_name = row['model_name'] || cols[1] || '';
@@ -553,7 +683,7 @@ export default function AdminPage() {
         showToast(`کامیابی! ${res.insertedCount} موبائل ماڈلز ڈیٹا بیس میں محفوظ ہو گئے۔`, 'success');
         setCsvFile(null);
         if (fileInputRef.current) fileInputRef.current.value = '';
-        loadDashboardData();
+        loadDashboardData(false);
       } else {
         showToast(res.error || 'CSV امپورٹ میں خرابی', 'error');
       }
@@ -564,7 +694,6 @@ export default function AdminPage() {
     }
   };
 
-  // ۳. ڈائریکٹری، داخلے، اور اخبارات ایکشنز
   const handleSaveContact = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newContact.title || !newContact.city || !newContact.phone) {
@@ -580,7 +709,7 @@ export default function AdminPage() {
   const handleDeleteContact = async (id: string) => {
     if (!confirm('حذف کریں؟')) return;
     await deleteDirectoryContact(id);
-    setContacts(contacts.filter(c => c.id !== id));
+    setContacts(contacts.filter((c) => c.id !== id));
     showToast('رابطہ حذف کر دیا گیا', 'success');
   };
 
@@ -596,7 +725,7 @@ export default function AdminPage() {
   const handleDeleteAdmission = async (id: string) => {
     if (!confirm('حذف کریں؟')) return;
     await deleteAdmission(id);
-    setAdmissions(admissions.filter(a => a.id !== id));
+    setAdmissions(admissions.filter((a) => a.id !== id));
     showToast('اشتہار حذف کر دیا گیا', 'success');
   };
 
@@ -614,21 +743,20 @@ export default function AdminPage() {
   const handleDeleteNewspaper = async (id: string) => {
     if (!confirm('حذف کریں؟')) return;
     await deleteNewspaper(id);
-    setNewspapers(newspapers.filter(n => n.id !== id));
+    setNewspapers(newspapers.filter((n) => n.id !== id));
     showToast('اخبار حذف کر دیا گیا', 'success');
   };
 
-  // ۴. نیوز سنک دستی
   const handleTriggerNewsSync = async () => {
     setCronRunning(true);
     setCronOutput(null);
     try {
-      const res = await fetch('/api/cron/fetch-news?key=manual_admin_sync', { method: 'POST' });
+      const res = await fetch('/api/cron/fetch-news', { method: 'POST' });
       const data = await res.json();
       setCronOutput(data);
       if (data.success) {
         showToast(data.message, 'success');
-        loadDashboardData();
+        loadDashboardData(false);
       } else {
         showToast(data.message || 'نیوز فیچ میں خرابی', 'error');
       }
@@ -639,93 +767,90 @@ export default function AdminPage() {
     }
   };
 
-  // -------------------------------------------------------------
-  // اگر کمپیوٹر مجاز نہیں ہے تو غیروں کے لیے ۴۰۴ اسکرین
-  // -------------------------------------------------------------
-  if (isDeviceAuthorized === false) {
-    return (
-      <div className="min-h-[70vh] flex flex-col items-center justify-center text-center px-4 font-urdu-sans py-16">
-        <div className="max-w-md w-full bg-white rounded-3xl p-8 border border-slate-200 shadow-sm space-y-4">
-          <div className="w-16 h-16 bg-slate-100 text-slate-400 rounded-full flex items-center justify-center mx-auto">
-            <AlertTriangle className="w-8 h-8 text-slate-400" />
-          </div>
-          <h1 className="text-4xl font-extrabold text-slate-900 font-nastaleeq">404</h1>
-          <h2 className="text-xl font-bold text-slate-800">مطلوبہ صفحہ دستیاب نہیں ہے</h2>
-          <p className="text-sm text-slate-500 leading-relaxed">
-            معذرت، یہ صفحہ منتقل کر دیا گیا ہے یا اس کمپیوٹر پر دستیاب نہیں ہے۔
-          </p>
-          <div className="pt-2">
-            <Link
-              href="/"
-              className="inline-block px-5 py-2.5 rounded-xl bg-emerald-700 text-white font-bold text-xs shadow-sm hover:bg-emerald-800 transition-colors"
-            >
-              ہوم پیج پر واپس جائیں
-            </Link>
-          </div>
+  // فلٹر شدہ مضامین
+  const visibleArticles = allArticles.filter((art) => {
+    const st = art.status || 'approved';
+    if (articleStatusFilter === 'all') return true;
+    return st === articleStatusFilter;
+  });
 
-          {/* خفیہ ڈیوائس ایکٹیویشن (صرف پورٹل اونر کے لیے) */}
-          <div className="pt-6 border-t border-slate-100">
-            {!showSecretUnlock ? (
-              <button
-                onClick={() => setShowSecretUnlock(true)}
-                className="text-[11px] text-slate-300 hover:text-slate-500 transition-colors"
-              >
-                ایڈمن ڈیوائس تصدیق
-              </button>
-            ) : (
-              <form onSubmit={handleAuthorizeCurrentDevice} className="space-y-2 pt-2">
-                <input
-                  type="password"
-                  placeholder="ڈیوائس رجسٹریشن کوڈ..."
-                  value={deviceSecretInput}
-                  onChange={(e) => setDeviceSecretInput(e.target.value)}
-                  className="w-full px-3 py-1.5 border rounded-lg text-xs text-center"
-                />
-                <button
-                  type="submit"
-                  className="w-full py-1.5 rounded-lg bg-slate-800 text-white text-xs font-bold"
-                >
-                  اس کمپیوٹر کو مجاز بنائیں
-                </button>
-              </form>
-            )}
-          </div>
+  if (authChecking) {
+    return (
+      <div className="min-h-[65vh] flex items-center justify-center font-urdu-sans">
+        <div className="text-center space-y-3 text-slate-500">
+          <RefreshCw className="w-8 h-8 animate-spin mx-auto text-emerald-700" />
+          <p className="text-sm font-bold">ایڈمن سیشن کی تصدیق ہو رہی ہے...</p>
         </div>
       </div>
     );
   }
 
   // -------------------------------------------------------------
-  // لاگ ان اسکرین (بغیر کسی ڈیفالٹ پاس ورڈ کے ہنٹ کے)
+  // لاگ ان اسکرین (سرور پر سخت توثیق، کوئی ہارڈ کوڈڈ پاس ورڈ یا بائی پاس نہیں)
   // -------------------------------------------------------------
   if (!isAuthenticated) {
+    if (recoveryToken) {
+      return (
+        <div className="min-h-[75vh] flex items-center justify-center px-4 font-urdu-sans py-12">
+          <div className="max-w-md w-full bg-white rounded-3xl p-8 sm:p-10 border border-slate-200 shadow-xl space-y-6">
+            <div className="text-center space-y-2">
+              <div className="w-16 h-16 bg-emerald-100 text-emerald-800 rounded-2xl flex items-center justify-center mx-auto">
+                <KeyRound className="w-8 h-8" />
+              </div>
+              <h1 className="text-2xl font-black text-slate-900 font-nastaleeq">نیا ایڈمن پاس ورڈ سیٹ کریں</h1>
+              <p className="text-xs text-slate-500">ای میل لنک کی تصدیق ہو گئی ہے۔ اب اپنا نیا پاس ورڈ درج کریں۔</p>
+            </div>
+            <form onSubmit={handleCompleteRecovery} className="space-y-4">
+              <input
+                type="password"
+                required
+                minLength={6}
+                value={recoveryNewPassword}
+                onChange={(e) => setRecoveryNewPassword(e.target.value)}
+                placeholder="کم از کم ۶ حروف کا نیا پاس ورڈ..."
+                dir="ltr"
+                className="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
+              />
+              <button
+                type="submit"
+                disabled={loginLoading}
+                className="w-full py-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-sm"
+              >
+                {loginLoading ? 'محفوظ ہو رہا ہے...' : 'پاس ورڈ محفوظ کر کے لاگ ان کریں'}
+              </button>
+            </form>
+          </div>
+        </div>
+      );
+    }
+
     return (
       <div className="min-h-[75vh] flex items-center justify-center px-4 font-urdu-sans py-12">
         <div className="max-w-md w-full bg-white rounded-3xl p-8 sm:p-10 border border-slate-200 shadow-xl space-y-6">
           <div className="text-center space-y-2">
             <div className="w-16 h-16 bg-emerald-100 text-emerald-800 rounded-2xl flex items-center justify-center mx-auto shadow-inner">
-              <ShieldCheck className="w-8 h-8" />
+              <Lock className="w-8 h-8" />
             </div>
             <h1 className="text-2xl sm:text-3xl font-black text-slate-900 font-nastaleeq">
-              دسترس کنٹرول پینل
+              دسترس ایڈمن کنٹرول پینل
             </h1>
-            <div className="inline-flex items-center gap-1.5 text-xs text-emerald-700 font-bold bg-emerald-50 px-3 py-1 rounded-full">
-              <Check className="w-3.5 h-3.5" />
-              <span>مجاز ایڈمن کمپیوٹر کی تصدیق ہو چکی ہے</span>
-            </div>
+            <p className="text-xs text-slate-500">
+              بھیجے گئے مضامین کا جائزہ لینے اور لائیو شائع کرنے کے لیے صرف مجاز ایڈمن ای میل اور پاس ورڈ سے لاگ ان کریں۔
+            </p>
           </div>
 
           <form onSubmit={handleLogin} className="space-y-4">
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1">
-                ای میل ایڈریس:
+                ایڈمن ای میل ایڈریس:
               </label>
               <input
                 type="email"
                 required
                 value={adminEmail}
                 onChange={(e) => setAdminEmail(e.target.value)}
-                placeholder="ای میل درج کریں..."
+                placeholder="admin@example.com"
+                dir="ltr"
                 className="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 text-slate-800"
               />
             </div>
@@ -739,7 +864,8 @@ export default function AdminPage() {
                 required
                 value={adminPassword}
                 onChange={(e) => setAdminPassword(e.target.value)}
-                placeholder="پاس ورڈ درج کریں..."
+                placeholder="••••••••"
+                dir="ltr"
                 className="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 text-slate-800"
               />
             </div>
@@ -749,12 +875,23 @@ export default function AdminPage() {
               disabled={loginLoading}
               className="w-full py-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-sm shadow-md transition-all active:scale-95 disabled:opacity-50"
             >
-              {loginLoading ? 'توثیق ہو رہی ہے...' : 'لاگ ان کریں'}
+              {loginLoading ? 'توثیق ہو رہی ہے...' : 'محفوظ لاگ ان کریں'}
             </button>
           </form>
 
-          <div className="text-center text-[11px] text-slate-400 border-t border-slate-100 pt-3">
-            مکمل طور پر محفوظ و انکرپٹڈ سیشن
+          <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-xs">
+            <button
+              type="button"
+              onClick={handleRequestPasswordReset}
+              disabled={resetSending}
+              className="text-emerald-700 hover:underline font-bold flex items-center gap-1"
+            >
+              <Mail className="w-3.5 h-3.5" />
+              <span>{resetSending ? 'لنک بھیجا جا رہا ہے...' : 'پاس ورڈ بھول گئے؟ ری سیٹ لنک بھیجیں'}</span>
+            </button>
+            <Link href="/" className="text-slate-400 hover:text-slate-600">
+              واپس ہوم
+            </Link>
           </div>
         </div>
       </div>
@@ -774,20 +911,22 @@ export default function AdminPage() {
           </div>
           <div>
             <h1 className="text-2xl font-black font-nastaleeq">مکمل ایڈمن کنٹرول ڈیش بورڈ</h1>
-            <p className="text-xs text-slate-400">تمام سیکشنز کا مکمل اختیار: مضامین، موبائل قیمتیں، ڈائریکٹری، داخلے، اور سیکیورٹی</p>
+            <p className="text-xs text-slate-300">
+              لاگ ان اکاؤنٹ: <span className="font-mono text-emerald-300" dir="ltr">{loggedInEmail}</span>
+            </p>
           </div>
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
           <button
-            onClick={() => loadDashboardData()}
+            onClick={() => loadDashboardData(false)}
             className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-bold transition-colors"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
             <span>ریفریش</span>
           </button>
           <button
-            onClick={() => setIsAuthenticated(false)}
+            onClick={handleLogout}
             className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-600/80 hover:bg-rose-600 text-xs font-bold transition-colors"
           >
             <LogOut className="w-3.5 h-3.5" />
@@ -795,6 +934,34 @@ export default function AdminPage() {
           </button>
         </div>
       </div>
+
+      {/* اگر کوئی بھیجا ہوا مضمون منظوری کا منتظر ہو تو فوری الرٹ */}
+      {articleCounts.pending > 0 && (
+        <div className="bg-amber-50 border-2 border-amber-400 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-sm">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-amber-500 text-white flex items-center justify-center shrink-0">
+              <Send className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="text-base sm:text-lg font-extrabold text-amber-950 font-nastaleeq">
+                {articleCounts.pending} نئے بھیجے گئے مضامین آپ کی منظوری کے منتظر ہیں
+              </h2>
+              <p className="text-xs text-amber-800">
+                یہ مضامین عوامی ویب سائٹ پر چھپے ہوئے ہیں اور صرف آپ کے دیکھنے کے بعد لائیو ہوں گے۔
+              </p>
+            </div>
+          </div>
+          <button
+            onClick={() => {
+              setActiveTab('articles');
+              setArticleStatusFilter('pending');
+            }}
+            className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs shadow-sm whitespace-nowrap self-start sm:self-auto"
+          >
+            ابھی جائزہ لیں اور لائیو کریں
+          </button>
+        </div>
+      )}
 
       {/* تمام سیکشنز کے ٹیبز */}
       <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none border-b border-slate-200">
@@ -807,7 +974,12 @@ export default function AdminPage() {
           }`}
         >
           <FileText className="w-4 h-4" />
-          <span>مضامین و خبریں ({allArticles.length})</span>
+          <span>مضامین و خبریں ({articleCounts.total})</span>
+          {articleCounts.pending > 0 && (
+            <span className="px-2 py-0.5 rounded-full bg-amber-500 text-white text-[10px] font-extrabold">
+              {articleCounts.pending} نئے
+            </span>
+          )}
         </button>
 
         <button
@@ -819,7 +991,7 @@ export default function AdminPage() {
           }`}
         >
           <Smartphone className="w-4 h-4" />
-          <span>موبائل ریٹس و ماڈلز ({mobilesList.length})</span>
+          <span>موبائل ریٹس ({mobilesList.length})</span>
         </button>
 
         <button
@@ -867,7 +1039,7 @@ export default function AdminPage() {
           }`}
         >
           <Sparkles className="w-4 h-4 text-amber-500" />
-          <span>خودکار AI نیوز سنک</span>
+          <span>خودکار نیوز سنک</span>
         </button>
 
         <button
@@ -884,14 +1056,18 @@ export default function AdminPage() {
       </div>
 
       {/* ========================================================= */}
-      {/* ٹیب ۱: مضامین و خبریں */}
+      {/* ٹیب ۱: مضامین، بھیجے گئے آرٹیکلز اور منظوری */}
       {/* ========================================================= */}
       {activeTab === 'articles' && (
         <div className="space-y-6">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
-              <h2 className="text-xl font-bold text-slate-900 font-nastaleeq">مضامین و خبروں کا مکمل انتظام</h2>
-              <p className="text-xs text-slate-500">مضامین ایڈٹ کریں، بریکنگ نیوز آن/آف کریں، یا نیا مضمون شامل کریں۔</p>
+              <h2 className="text-xl font-bold text-slate-900 font-nastaleeq">
+                بھیجے گئے مضامین کی جانچ اور اشاعت
+              </h2>
+              <p className="text-xs text-slate-500">
+                یہاں سے آپ صارفین کے بھیجے گئے مضامین پڑھ کر منظور (لائیو) یا مسترد کر سکتے ہیں۔
+              </p>
             </div>
             <button
               onClick={() => setShowArticleModal(true)}
@@ -902,67 +1078,204 @@ export default function AdminPage() {
             </button>
           </div>
 
+          {/* اسٹیٹس فلٹر بٹنز */}
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              onClick={() => setArticleStatusFilter('pending')}
+              className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all ${
+                articleStatusFilter === 'pending'
+                  ? 'bg-amber-600 text-white shadow-sm'
+                  : 'bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100'
+              }`}
+            >
+              <Clock className="w-3.5 h-3.5" />
+              <span>منظوری کے منتظر ({articleCounts.pending})</span>
+            </button>
+
+            <button
+              onClick={() => setArticleStatusFilter('approved')}
+              className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all ${
+                articleStatusFilter === 'approved'
+                  ? 'bg-emerald-700 text-white shadow-sm'
+                  : 'bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100'
+              }`}
+            >
+              <CheckCircle2 className="w-3.5 h-3.5" />
+              <span>لائیو / منظور شدہ ({articleCounts.approved})</span>
+            </button>
+
+            <button
+              onClick={() => setArticleStatusFilter('rejected')}
+              className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all ${
+                articleStatusFilter === 'rejected'
+                  ? 'bg-rose-600 text-white shadow-sm'
+                  : 'bg-rose-50 text-rose-800 border border-rose-200 hover:bg-rose-100'
+              }`}
+            >
+              <XCircle className="w-3.5 h-3.5" />
+              <span>مسترد شدہ ({articleCounts.rejected})</span>
+            </button>
+
+            <button
+              onClick={() => setArticleStatusFilter('all')}
+              className={`px-4 py-2 rounded-xl text-xs font-bold transition-all ${
+                articleStatusFilter === 'all'
+                  ? 'bg-slate-800 text-white shadow-sm'
+                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+              }`}
+            >
+              تمام ({articleCounts.total})
+            </button>
+          </div>
+
           <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="w-full text-right text-xs">
-                <thead className="bg-slate-50 text-slate-600 font-bold border-b border-slate-200">
-                  <tr>
-                    <th className="p-3.5">عنوان</th>
-                    <th className="p-3.5">زمرہ</th>
-                    <th className="p-3.5">بریکنگ مارکی</th>
-                    <th className="p-3.5">تاریخ</th>
-                    <th className="p-3.5">ایکشنز</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {allArticles.map((art) => (
-                    <tr key={art.id} className="hover:bg-slate-50">
-                      <td className="p-3.5 font-bold text-slate-900 max-w-xs truncate">
-                        <a href={`/articles/${art.slug}`} target="_blank" className="hover:underline text-emerald-800">
-                          {art.title}
-                        </a>
-                      </td>
-                      <td className="p-3.5">
-                        <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-semibold">
-                          {art.category}
-                        </span>
-                      </td>
-                      <td className="p-3.5">
-                        <button
-                          onClick={() => handleToggleBreaking(art.id, Boolean(art.is_breaking))}
-                          className={`px-2.5 py-1 rounded text-[11px] font-bold ${
-                            art.is_breaking
-                              ? 'bg-red-600 text-white'
-                              : 'bg-slate-100 text-slate-500 hover:bg-slate-200'
-                          }`}
-                        >
-                          {art.is_breaking ? 'بریکنگ فعال' : 'عام خبر'}
-                        </button>
-                      </td>
-                      <td className="p-3.5 text-slate-400">
-                        {formatUrduDate(art.published_at || art.created_at)}
-                      </td>
-                      <td className="p-3.5 flex items-center gap-1.5">
-                        <button
-                          onClick={() => setEditingArticle(art)}
-                          className="p-1.5 rounded-lg text-emerald-700 hover:bg-emerald-50"
-                          title="ایڈٹ کریں"
-                        >
-                          <Edit className="w-4 h-4" />
-                        </button>
-                        <button
-                          onClick={() => handleDeleteArticle(art.id)}
-                          className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50"
-                          title="حذف کریں"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      </td>
+            {visibleArticles.length === 0 ? (
+              <div className="p-12 text-center space-y-2 text-slate-500">
+                <FileText className="w-10 h-10 mx-auto text-slate-300" />
+                <p className="font-bold text-sm">
+                  {articleStatusFilter === 'pending'
+                    ? 'اس وقت کوئی نیا مضمون منظوری کا منتظر نہیں ہے۔'
+                    : 'اس فہرست میں کوئی مضمون موجود نہیں ہے۔'}
+                </p>
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-right text-xs">
+                  <thead className="bg-slate-50 text-slate-600 font-bold border-b border-slate-200">
+                    <tr>
+                      <th className="p-3.5">عنوان</th>
+                      <th className="p-3.5">مصنف</th>
+                      <th className="p-3.5">زمرہ</th>
+                      <th className="p-3.5">اسٹیٹس</th>
+                      <th className="p-3.5">بریکنگ</th>
+                      <th className="p-3.5">تاریخ</th>
+                      <th className="p-3.5">ایکشنز</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {visibleArticles.map((art) => {
+                      const st = art.status || 'approved';
+                      const isBusy = actionLoadingId === art.id;
+                      return (
+                        <tr key={art.id} className="hover:bg-slate-50">
+                          <td className="p-3.5 font-bold text-slate-900 max-w-xs">
+                            <button
+                              type="button"
+                              onClick={() => setPreviewArticle(art)}
+                              className="text-right hover:underline text-emerald-900 line-clamp-2"
+                            >
+                              {art.title}
+                            </button>
+                          </td>
+                          <td className="p-3.5 text-slate-600 whitespace-nowrap">
+                            {art.author_name || art.source_name || 'نامعلوم'}
+                          </td>
+                          <td className="p-3.5">
+                            <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-semibold whitespace-nowrap">
+                              {art.category}
+                            </span>
+                          </td>
+                          <td className="p-3.5 whitespace-nowrap">
+                            {st === 'pending' ? (
+                              <span className="px-2.5 py-1 rounded-full bg-amber-100 text-amber-800 font-bold text-[11px]">
+                                منظوری کا منتظر
+                              </span>
+                            ) : st === 'rejected' ? (
+                              <span className="px-2.5 py-1 rounded-full bg-rose-100 text-rose-700 font-bold text-[11px]">
+                                مسترد شدہ
+                              </span>
+                            ) : (
+                              <span className="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 font-bold text-[11px]">
+                                لائیو ہے
+                              </span>
+                            )}
+                          </td>
+                          <td className="p-3.5">
+                            <button
+                              disabled={isBusy || st !== 'approved'}
+                              onClick={() => handleToggleBreaking(art.id, Boolean(art.is_breaking))}
+                              className={`px-2.5 py-1 rounded text-[11px] font-bold disabled:opacity-40 ${
+                                art.is_breaking
+                                  ? 'bg-red-600 text-white'
+                                  : 'bg-slate-100 text-slate-500 hover:bg-slate-200'
+                              }`}
+                            >
+                              {art.is_breaking ? 'بریکنگ فعال' : 'عام'}
+                            </button>
+                          </td>
+                          <td className="p-3.5 text-slate-400 whitespace-nowrap">
+                            {formatUrduDate(art.created_at || art.published_at)}
+                          </td>
+                          <td className="p-3.5">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <button
+                                onClick={() => setPreviewArticle(art)}
+                                className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold flex items-center gap-1"
+                                title="پورا مضمون پڑھیں"
+                              >
+                                <Eye className="w-3.5 h-3.5" />
+                                <span>پڑھیں</span>
+                              </button>
+
+                              {st !== 'approved' && (
+                                <button
+                                  disabled={isBusy}
+                                  onClick={() => handleArticleStatusAction(art.id, 'approve')}
+                                  className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold flex items-center gap-1 disabled:opacity-50"
+                                  title="منظور کر کے لائیو کریں"
+                                >
+                                  <Check className="w-3.5 h-3.5" />
+                                  <span>لائیو کریں</span>
+                                </button>
+                              )}
+
+                              {st === 'pending' && (
+                                <button
+                                  disabled={isBusy}
+                                  onClick={() => handleArticleStatusAction(art.id, 'reject')}
+                                  className="px-2.5 py-1 rounded-lg bg-rose-100 hover:bg-rose-200 text-rose-700 font-bold disabled:opacity-50"
+                                >
+                                  مسترد
+                                </button>
+                              )}
+
+                              {st === 'approved' && (
+                                <a
+                                  href={`/articles/${art.slug}`}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="p-1.5 rounded-lg text-emerald-700 hover:bg-emerald-50"
+                                  title="لائیو صفحہ دیکھیں"
+                                >
+                                  <ExternalLink className="w-4 h-4" />
+                                </a>
+                              )}
+
+                              <button
+                                onClick={() => setEditingArticle(art)}
+                                className="p-1.5 rounded-lg text-blue-700 hover:bg-blue-50"
+                                title="ایڈٹ کریں"
+                              >
+                                <Edit className="w-4 h-4" />
+                              </button>
+
+                              <button
+                                disabled={isBusy}
+                                onClick={() => handleDeleteArticle(art.id)}
+                                className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 disabled:opacity-50"
+                                title="حذف کریں"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -986,11 +1299,10 @@ export default function AdminPage() {
             </button>
           </div>
 
-          {/* CSV بلک امپورٹ */}
           <div className="bg-gradient-to-r from-emerald-50 to-teal-50 border border-emerald-200 rounded-3xl p-6 sm:p-8 space-y-3 shadow-sm">
             <div className="flex items-center gap-2 text-emerald-900 font-bold text-sm sm:text-base">
               <Upload className="w-5 h-5 text-emerald-700" />
-              <span>ایکسل / CSV بلک امپورٹ (ایک ساتھ تمام مارکیٹ ریٹس اپلوڈ کریں)</span>
+              <span>ایکسل / CSV بلک امپورٹ</span>
             </div>
             <p className="text-xs text-slate-600">
               CSV کالمز: <code className="bg-white px-2 py-0.5 rounded border text-emerald-800 font-mono text-[11px]">brand,model_name,price_pkr,ram,storage,camera,battery,display,processor</code>
@@ -1014,7 +1326,6 @@ export default function AdminPage() {
             </div>
           </div>
 
-          {/* ماڈلز لسٹ ٹیبل */}
           <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full text-right text-xs">
@@ -1238,16 +1549,16 @@ export default function AdminPage() {
       )}
 
       {/* ========================================================= */}
-      {/* ٹیب ۶: خودکار AI نیوز سنک */}
+      {/* ٹیب ۶: خودکار نیوز سنک */}
       {/* ========================================================= */}
       {activeTab === 'cron' && (
         <div className="bg-white rounded-3xl border border-slate-200 shadow-sm p-6 sm:p-10 space-y-6">
           <div className="space-y-2">
             <h2 className="text-2xl font-black text-slate-900 font-nastaleeq">
-              خودکار نیوز فیچ اور جیمینائی AI صحافتی انجن
+              خودکار مکمل نیوز فیچ اور تجزیاتی انجن
             </h2>
             <p className="text-sm text-slate-600 leading-relaxed">
-              اس بٹن پر کلک کرنے سے تمام آر ایس ایس فیڈز سے تازہ خبریں حاصل ہو کر خودکار طریقے سے جیمینائی AI سے ری رائٹ ہو جائیں گی اور پورٹل پر لائیو شائع ہو جائیں گی۔
+              اس بٹن پر کلک کرنے سے تمام مصدقہ اردو آر ایس ایس فیڈز سے مکمل خبریں حاصل ہو کر تجزیے کے ساتھ پورٹل پر شائع ہو جائیں گی۔
             </p>
           </div>
 
@@ -1258,14 +1569,14 @@ export default function AdminPage() {
               className="flex items-center gap-2 px-6 py-3 rounded-2xl bg-gradient-to-r from-red-600 to-rose-700 hover:from-red-700 hover:to-rose-800 text-white font-bold text-sm shadow-md transition-all active:scale-95 disabled:opacity-50"
             >
               <RefreshCw className={`w-4 h-4 ${cronRunning ? 'animate-spin' : ''}`} />
-              <span>{cronRunning ? 'خبریں فیچ اور تحریر ہو رہی ہیں...' : 'تازہ ترین خبریں خودکار فیچ کریں (Fetch Now)'}</span>
+              <span>{cronRunning ? 'مکمل خبریں فیچ ہو رہی ہیں...' : 'تازہ ترین خبریں خودکار فیچ کریں (Fetch Now)'}</span>
             </button>
           </div>
 
           {cronOutput && (
             <div className="p-5 bg-slate-50 rounded-2xl border border-slate-200 space-y-3 font-mono text-xs">
               <div className="font-bold text-slate-800 font-urdu-sans text-sm">فیچنگ کا نتیجہ:</div>
-              <pre className="text-slate-700 overflow-x-auto whitespace-pre-wrap">
+              <pre className="text-slate-700 overflow-x-auto whitespace-pre-wrap" dir="ltr">
                 {JSON.stringify(cronOutput, null, 2)}
               </pre>
             </div>
@@ -1278,7 +1589,6 @@ export default function AdminPage() {
       {/* ========================================================= */}
       {activeTab === 'security' && (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-          {/* پاس ورڈ تبدیلی کارڈ */}
           <div className="bg-white rounded-3xl border border-slate-200 shadow-sm p-6 sm:p-8 space-y-6">
             <div className="space-y-1">
               <h2 className="text-xl font-bold text-slate-900 font-nastaleeq">ایڈمن پاس ورڈ تبدیل کریں</h2>
@@ -1294,6 +1604,7 @@ export default function AdminPage() {
                   value={passwordChange.currentPassword}
                   onChange={(e) => setPasswordChange({ ...passwordChange, currentPassword: e.target.value })}
                   placeholder="موجودہ پاس ورڈ..."
+                  dir="ltr"
                   className="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
                 />
               </div>
@@ -1306,6 +1617,7 @@ export default function AdminPage() {
                   value={passwordChange.newPassword}
                   onChange={(e) => setPasswordChange({ ...passwordChange, newPassword: e.target.value })}
                   placeholder="کم از کم ۶ حروف کا نیا پاس ورڈ..."
+                  dir="ltr"
                   className="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
                 />
               </div>
@@ -1318,6 +1630,7 @@ export default function AdminPage() {
                   value={passwordChange.confirmPassword}
                   onChange={(e) => setPasswordChange({ ...passwordChange, confirmPassword: e.target.value })}
                   placeholder="نیا پاس ورڈ دوبارہ درج کریں..."
+                  dir="ltr"
                   className="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
                 />
               </div>
@@ -1332,48 +1645,153 @@ export default function AdminPage() {
             </form>
           </div>
 
-          {/* ڈیوائس سیکیورٹی اسٹیٹس کارڈ */}
-          <div className="bg-slate-900 text-white rounded-3xl p-6 sm:p-8 space-y-6 flex flex-col justify-between">
+          <div className="bg-slate-900 text-white rounded-3xl p-6 sm:p-8 space-y-5 flex flex-col justify-between">
             <div className="space-y-4">
               <div className="flex items-center gap-2 text-emerald-400 font-bold text-base">
-                <Laptop className="w-5 h-5" />
-                <span>ڈیوائس بائنڈنگ اور سیکیورٹی پروٹیکشن</span>
+                <ShieldCheck className="w-5 h-5" />
+                <span>سرور سائیڈ سیکیورٹی و سیشن تحفظ</span>
               </div>
               <p className="text-xs text-slate-300 leading-relaxed">
-                ایڈمن پینل عام صارفین اور پبلک کے لیے 100% پوشیدہ (404) ہے اور صرف آپ کے اس ذاتی کمپیوٹر پر رجسٹرڈ ہے۔ انٹرنیٹ پر کوئی بھی اجنبی اس پینل کو نہیں کھول سکتا۔
+                بھیجے گئے مضامین عوامی صفحات پر مکمل طور پر پوشیدہ رہتے ہیں اور صرف آپ کے لاگ ان شدہ سرور سیشن (`HttpOnly Signed Cookie`) کے ذریعے ہی دیکھے، ایڈٹ کیے یا لائیو کیے جا سکتے ہیں۔
               </p>
               <div className="p-4 bg-emerald-950/80 border border-emerald-500/30 rounded-2xl space-y-2">
                 <div className="flex items-center gap-2 text-emerald-300 font-bold text-xs">
                   <Check className="w-4 h-4 text-emerald-400" />
-                  <span>اسٹیٹس: یہ کمپیوٹر ایڈمن ڈیوائس رجسٹرڈ ہے</span>
+                  <span>اسٹیٹس: سرور پر تصدیق شدہ ایڈمن سیشن فعال ہے</span>
                 </div>
-                <div className="text-[11px] text-slate-400 font-mono">
-                  Device Key: {MASTER_DEVICE_KEY}
+                <div className="text-[11px] text-slate-300 font-mono" dir="ltr">
+                  Admin: {loggedInEmail}
                 </div>
               </div>
-            </div>
-
-            <div className="pt-4 border-t border-slate-800">
-              <button
-                onClick={() => {
-                  if (confirm('کیا آپ واقعی اس کمپیوٹر سے ایڈمن رجسٹریشن ختم کرنا چاہتے ہیں؟')) {
-                    localStorage.removeItem('dastaras_admin_authorized_device');
-                    setIsDeviceAuthorized(false);
-                    setIsAuthenticated(false);
-                  }
-                }}
-                className="text-xs text-rose-400 hover:text-rose-300 font-semibold"
-              >
-                اس کمپیوٹر سے ایڈمن رجسٹریشن ڈی رجسٹر کریں
-              </button>
             </div>
           </div>
         </div>
       )}
 
       {/* ========================================================= */}
-      {/* موڈلز (Modals) برائے ایڈٹ اور ایڈ */}
+      {/* موڈل: بھیجے گئے مضمون کا مکمل جائزہ (Preview & Approve) */}
       {/* ========================================================= */}
+      {previewArticle && (
+        <div className="fixed inset-0 z-50 bg-black/65 flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-3xl w-full p-6 sm:p-8 space-y-5 max-h-[90vh] overflow-y-auto shadow-2xl">
+            <div className="flex items-center justify-between border-b pb-3">
+              <div className="flex items-center gap-2">
+                <span className="px-3 py-1 rounded-full bg-slate-100 text-slate-700 text-xs font-bold">
+                  {previewArticle.category}
+                </span>
+                <span
+                  className={`px-3 py-1 rounded-full text-xs font-bold ${
+                    (previewArticle.status || 'approved') === 'pending'
+                      ? 'bg-amber-100 text-amber-800'
+                      : previewArticle.status === 'rejected'
+                      ? 'bg-rose-100 text-rose-700'
+                      : 'bg-emerald-100 text-emerald-800'
+                  }`}
+                >
+                  {(previewArticle.status || 'approved') === 'pending'
+                    ? 'منظوری کا منتظر'
+                    : previewArticle.status === 'rejected'
+                    ? 'مسترد شدہ'
+                    : 'لائیو شائع شدہ'}
+                </span>
+              </div>
+              <button
+                onClick={() => setPreviewArticle(null)}
+                className="text-slate-400 hover:text-slate-600"
+              >
+                <XCircle className="w-6 h-6" />
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              <h3 className="text-2xl sm:text-3xl font-black text-slate-900 font-nastaleeq leading-snug">
+                {previewArticle.title}
+              </h3>
+              <div className="flex flex-wrap items-center gap-4 text-xs text-slate-500">
+                <span className="flex items-center gap-1 font-bold text-slate-700">
+                  <User className="w-3.5 h-3.5 text-emerald-600" />
+                  مصنف: {previewArticle.author_name || previewArticle.source_name || 'نامعلوم'}
+                </span>
+                <span>•</span>
+                <span>تاریخ: {formatUrduDate(previewArticle.created_at || previewArticle.published_at)}</span>
+              </div>
+            </div>
+
+            {previewArticle.image_url && (
+              <img
+                src={previewArticle.image_url}
+                alt={previewArticle.title}
+                className="w-full h-56 sm:h-72 object-cover rounded-2xl border border-slate-200"
+              />
+            )}
+
+            {previewArticle.summary && (
+              <div className="p-4 rounded-2xl bg-amber-50/70 border-r-4 border-amber-500 text-slate-800 font-nastaleeq text-lg leading-relaxed">
+                <div className="text-xs font-bold text-amber-800 mb-1">خلاصہ:</div>
+                {previewArticle.summary}
+              </div>
+            )}
+
+            <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 font-nastaleeq text-xl text-slate-900 leading-[2.2] whitespace-pre-line">
+              {previewArticle.content}
+            </div>
+
+            <div className="pt-4 border-t flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2 flex-wrap">
+                {(previewArticle.status || 'approved') !== 'approved' && (
+                  <button
+                    disabled={actionLoadingId === previewArticle.id}
+                    onClick={() => handleArticleStatusAction(previewArticle.id, 'approve')}
+                    className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center gap-1.5 shadow-sm disabled:opacity-50"
+                  >
+                    <CheckCircle2 className="w-4 h-4" />
+                    <span>منظور کر کے لائیو کریں</span>
+                  </button>
+                )}
+
+                {(previewArticle.status || 'approved') === 'approved' && (
+                  <button
+                    disabled={actionLoadingId === previewArticle.id}
+                    onClick={() => handleArticleStatusAction(previewArticle.id, 'pending')}
+                    className="px-4 py-2.5 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-900 font-bold text-xs"
+                  >
+                    واپس پینڈنگ میں کریں (Unpublish)
+                  </button>
+                )}
+
+                {previewArticle.status !== 'rejected' && (
+                  <button
+                    disabled={actionLoadingId === previewArticle.id}
+                    onClick={() => handleArticleStatusAction(previewArticle.id, 'reject')}
+                    className="px-4 py-2.5 rounded-xl bg-rose-100 hover:bg-rose-200 text-rose-700 font-bold text-xs"
+                  >
+                    مسترد کریں
+                  </button>
+                )}
+
+                <button
+                  onClick={() => {
+                    const art = previewArticle;
+                    setPreviewArticle(null);
+                    setEditingArticle(art);
+                  }}
+                  className="px-4 py-2.5 rounded-xl bg-blue-100 hover:bg-blue-200 text-blue-800 font-bold text-xs flex items-center gap-1"
+                >
+                  <Edit className="w-3.5 h-3.5" />
+                  <span>ترمیم کریں</span>
+                </button>
+              </div>
+
+              <button
+                onClick={() => setPreviewArticle(null)}
+                className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs"
+              >
+                بند کریں
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* ۱. نیا مضمون ماڈل */}
       {showArticleModal && (
@@ -1397,15 +1815,30 @@ export default function AdminPage() {
                   className="w-full px-3 py-2 border rounded-xl"
                 />
               </div>
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">زمرہ:</label>
-                <select
-                  value={newArticle.category}
-                  onChange={(e) => setNewArticle({ ...newArticle, category: e.target.value as ArticleCategory })}
-                  className="w-full px-3 py-2 border rounded-xl"
-                >
-                  {ARTICLE_CATEGORIES.map(c => <option key={c.value} value={c.value}>{c.label}</option>)}
-                </select>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">مصنف:</label>
+                  <input
+                    type="text"
+                    value={newArticle.author_name}
+                    onChange={(e) => setNewArticle({ ...newArticle, author_name: e.target.value })}
+                    className="w-full px-3 py-2 border rounded-xl"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">زمرہ:</label>
+                  <select
+                    value={newArticle.category}
+                    onChange={(e) => setNewArticle({ ...newArticle, category: e.target.value as ArticleCategory })}
+                    className="w-full px-3 py-2 border rounded-xl"
+                  >
+                    {ARTICLE_CATEGORIES.map((c) => (
+                      <option key={c.value} value={c.value}>
+                        {c.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
               <div>
                 <label className="block font-bold text-slate-700 mb-1">خلاصہ:</label>
@@ -1445,11 +1878,21 @@ export default function AdminPage() {
                   checked={newArticle.is_breaking}
                   onChange={(e) => setNewArticle({ ...newArticle, is_breaking: e.target.checked })}
                 />
-                <label htmlFor="new_is_breaking" className="font-bold text-slate-700">بریکنگ نیوز مارکی میں شامل کریں</label>
+                <label htmlFor="new_is_breaking" className="font-bold text-slate-700">
+                  بریکنگ نیوز مارکی میں شامل کریں
+                </label>
               </div>
               <div className="flex items-center justify-end gap-2 pt-3 border-t">
-                <button type="button" onClick={() => setShowArticleModal(false)} className="px-4 py-2 rounded-xl bg-slate-100 font-bold">منسوخ</button>
-                <button type="submit" className="px-5 py-2 rounded-xl bg-emerald-700 text-white font-bold">شائع کریں</button>
+                <button
+                  type="button"
+                  onClick={() => setShowArticleModal(false)}
+                  className="px-4 py-2 rounded-xl bg-slate-100 font-bold"
+                >
+                  منسوخ
+                </button>
+                <button type="submit" className="px-5 py-2 rounded-xl bg-emerald-700 text-white font-bold">
+                  لائیو شائع کریں
+                </button>
               </div>
             </form>
           </div>
@@ -1466,7 +1909,7 @@ export default function AdminPage() {
                 <XCircle className="w-5 h-5" />
               </button>
             </div>
-            <form onSubmit={handleUpdateArticle} className="space-y-4 text-xs">
+            <form onSubmit={(e) => handleUpdateArticle(e, false)} className="space-y-4 text-xs">
               <div>
                 <label className="block font-bold text-slate-700 mb-1">عنوان:</label>
                 <input
@@ -1477,15 +1920,32 @@ export default function AdminPage() {
                   className="w-full px-3 py-2 border rounded-xl"
                 />
               </div>
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">زمرہ:</label>
-                <select
-                  value={editingArticle.category}
-                  onChange={(e) => setEditingArticle({ ...editingArticle, category: e.target.value as ArticleCategory })}
-                  className="w-full px-3 py-2 border rounded-xl"
-                >
-                  {ARTICLE_CATEGORIES.map(c => <option key={c.value} value={c.value}>{c.label}</option>)}
-                </select>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">مصنف:</label>
+                  <input
+                    type="text"
+                    value={editingArticle.author_name || ''}
+                    onChange={(e) => setEditingArticle({ ...editingArticle, author_name: e.target.value })}
+                    className="w-full px-3 py-2 border rounded-xl"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">زمرہ:</label>
+                  <select
+                    value={editingArticle.category}
+                    onChange={(e) =>
+                      setEditingArticle({ ...editingArticle, category: e.target.value as ArticleCategory })
+                    }
+                    className="w-full px-3 py-2 border rounded-xl"
+                  >
+                    {ARTICLE_CATEGORIES.map((c) => (
+                      <option key={c.value} value={c.value}>
+                        {c.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
               <div>
                 <label className="block font-bold text-slate-700 mb-1">خلاصہ:</label>
@@ -1522,11 +1982,30 @@ export default function AdminPage() {
                   checked={Boolean(editingArticle.is_breaking)}
                   onChange={(e) => setEditingArticle({ ...editingArticle, is_breaking: e.target.checked })}
                 />
-                <label htmlFor="edit_is_breaking" className="font-bold text-slate-700">بریکنگ نیوز مارکی میں شامل کریں</label>
+                <label htmlFor="edit_is_breaking" className="font-bold text-slate-700">
+                  بریکنگ نیوز مارکی میں شامل کریں
+                </label>
               </div>
-              <div className="flex items-center justify-end gap-2 pt-3 border-t">
-                <button type="button" onClick={() => setEditingArticle(null)} className="px-4 py-2 rounded-xl bg-slate-100 font-bold">منسوخ</button>
-                <button type="submit" className="px-5 py-2 rounded-xl bg-emerald-700 text-white font-bold">تبدیلیاں محفوظ کریں</button>
+              <div className="flex items-center justify-end gap-2 pt-3 border-t flex-wrap">
+                <button
+                  type="button"
+                  onClick={() => setEditingArticle(null)}
+                  className="px-4 py-2 rounded-xl bg-slate-100 font-bold"
+                >
+                  منسوخ
+                </button>
+                <button type="submit" className="px-4 py-2 rounded-xl bg-slate-800 text-white font-bold">
+                  تبدیلیاں محفوظ کریں
+                </button>
+                {(editingArticle.status || 'approved') !== 'approved' && (
+                  <button
+                    type="button"
+                    onClick={(e) => handleUpdateArticle(e as any, true)}
+                    className="px-5 py-2 rounded-xl bg-emerald-600 text-white font-bold"
+                  >
+                    محفوظ کریں اور لائیو کر دیں
+                  </button>
+                )}
               </div>
             </form>
           </div>
@@ -1552,7 +2031,11 @@ export default function AdminPage() {
                     onChange={(e) => setNewMobile({ ...newMobile, brand: e.target.value as MobileBrand })}
                     className="w-full px-3 py-2 border rounded-xl"
                   >
-                    {MOBILE_BRANDS.map(b => <option key={b} value={b}>{b}</option>)}
+                    {MOBILE_BRANDS.map((b) => (
+                      <option key={b} value={b}>
+                        {b}
+                      </option>
+                    ))}
                   </select>
                 </div>
                 <div>
@@ -1629,8 +2112,16 @@ export default function AdminPage() {
                 />
               </div>
               <div className="flex items-center justify-end gap-2 pt-3 border-t">
-                <button type="button" onClick={() => setShowMobileModal(false)} className="px-4 py-2 rounded-xl bg-slate-100 font-bold">منسوخ</button>
-                <button type="submit" className="px-5 py-2 rounded-xl bg-emerald-700 text-white font-bold">محفوظ کریں</button>
+                <button
+                  type="button"
+                  onClick={() => setShowMobileModal(false)}
+                  className="px-4 py-2 rounded-xl bg-slate-100 font-bold"
+                >
+                  منسوخ
+                </button>
+                <button type="submit" className="px-5 py-2 rounded-xl bg-emerald-700 text-white font-bold">
+                  محفوظ کریں
+                </button>
               </div>
             </form>
           </div>
@@ -1656,7 +2147,11 @@ export default function AdminPage() {
                     onChange={(e) => setEditingMobile({ ...editingMobile, brand: e.target.value as MobileBrand })}
                     className="w-full px-3 py-2 border rounded-xl"
                   >
-                    {MOBILE_BRANDS.map(b => <option key={b} value={b}>{b}</option>)}
+                    {MOBILE_BRANDS.map((b) => (
+                      <option key={b} value={b}>
+                        {b}
+                      </option>
+                    ))}
                   </select>
                 </div>
                 <div>
@@ -1722,8 +2217,16 @@ export default function AdminPage() {
                 </div>
               </div>
               <div className="flex items-center justify-end gap-2 pt-3 border-t">
-                <button type="button" onClick={() => setEditingMobile(null)} className="px-4 py-2 rounded-xl bg-slate-100 font-bold">منسوخ</button>
-                <button type="submit" className="px-5 py-2 rounded-xl bg-emerald-700 text-white font-bold">اپڈیٹ محفوظ کریں</button>
+                <button
+                  type="button"
+                  onClick={() => setEditingMobile(null)}
+                  className="px-4 py-2 rounded-xl bg-slate-100 font-bold"
+                >
+                  منسوخ
+                </button>
+                <button type="submit" className="px-5 py-2 rounded-xl bg-emerald-700 text-white font-bold">
+                  اپڈیٹ محفوظ کریں
+                </button>
               </div>
             </form>
           </div>
@@ -1760,7 +2263,11 @@ export default function AdminPage() {
                     onChange={(e) => setNewContact({ ...newContact, category: e.target.value as DirectoryCategory })}
                     className="w-full px-3 py-2 border rounded-xl"
                   >
-                    {DIRECTORY_CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}
+                    {DIRECTORY_CATEGORIES.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
                   </select>
                 </div>
                 <div>
@@ -1770,7 +2277,11 @@ export default function AdminPage() {
                     onChange={(e) => setNewContact({ ...newContact, region: e.target.value as DirectoryRegion })}
                     className="w-full px-3 py-2 border rounded-xl"
                   >
-                    {DIRECTORY_REGIONS.map(r => <option key={r} value={r}>{r}</option>)}
+                    {DIRECTORY_REGIONS.map((r) => (
+                      <option key={r} value={r}>
+                        {r}
+                      </option>
+                    ))}
                   </select>
                 </div>
               </div>
@@ -1799,8 +2310,16 @@ export default function AdminPage() {
                 </div>
               </div>
               <div className="flex items-center justify-end gap-2 pt-3 border-t">
-                <button type="button" onClick={() => setShowContactModal(false)} className="px-4 py-2 rounded-xl bg-slate-100 font-bold">منسوخ</button>
-                <button type="submit" className="px-5 py-2 rounded-xl bg-emerald-700 text-white font-bold">محفوظ کریں</button>
+                <button
+                  type="button"
+                  onClick={() => setShowContactModal(false)}
+                  className="px-4 py-2 rounded-xl bg-slate-100 font-bold"
+                >
+                  منسوخ
+                </button>
+                <button type="submit" className="px-5 py-2 rounded-xl bg-emerald-700 text-white font-bold">
+                  محفوظ کریں
+                </button>
               </div>
             </form>
           </div>
@@ -1873,8 +2392,16 @@ export default function AdminPage() {
                 />
               </div>
               <div className="flex items-center justify-end gap-2 pt-3 border-t">
-                <button type="button" onClick={() => setShowAdmissionModal(false)} className="px-4 py-2 rounded-xl bg-slate-100 font-bold">منسوخ</button>
-                <button type="submit" className="px-5 py-2 rounded-xl bg-emerald-700 text-white font-bold">محفوظ کریں</button>
+                <button
+                  type="button"
+                  onClick={() => setShowAdmissionModal(false)}
+                  className="px-4 py-2 rounded-xl bg-slate-100 font-bold"
+                >
+                  منسوخ
+                </button>
+                <button type="submit" className="px-5 py-2 rounded-xl bg-emerald-700 text-white font-bold">
+                  محفوظ کریں
+                </button>
               </div>
             </form>
           </div>
@@ -1908,7 +2435,9 @@ export default function AdminPage() {
                   <label className="block font-bold text-slate-700 mb-1">زبان:</label>
                   <select
                     value={newNewspaper.language}
-                    onChange={(e) => setNewNewspaper({ ...newNewspaper, language: e.target.value as 'اردو' | 'انگریزی' })}
+                    onChange={(e) =>
+                      setNewNewspaper({ ...newNewspaper, language: e.target.value as 'اردو' | 'انگریزی' })
+                    }
                     className="w-full px-3 py-2 border rounded-xl"
                   >
                     <option value="اردو">اردو</option>
@@ -1938,8 +2467,16 @@ export default function AdminPage() {
                 />
               </div>
               <div className="flex items-center justify-end gap-2 pt-3 border-t">
-                <button type="button" onClick={() => setShowNewspaperModal(false)} className="px-4 py-2 rounded-xl bg-slate-100 font-bold">منسوخ</button>
-                <button type="submit" className="px-5 py-2 rounded-xl bg-emerald-700 text-white font-bold">محفوظ کریں</button>
+                <button
+                  type="button"
+                  onClick={() => setShowNewspaperModal(false)}
+                  className="px-4 py-2 rounded-xl bg-slate-100 font-bold"
+                >
+                  منسوخ
+                </button>
+                <button type="submit" className="px-5 py-2 rounded-xl bg-emerald-700 text-white font-bold">
+                  محفوظ کریں
+                </button>
               </div>
             </form>
           </div>
