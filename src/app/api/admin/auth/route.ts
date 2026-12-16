@@ -49,13 +49,28 @@ export async function POST(request: Request) {
 
     // ای میل ریکوری لنک کے ذریعے نیا پاس ورڈ سیٹ کرنا
     if (action === 'complete_recovery') {
-      const accessToken = String(body?.accessToken || '').trim();
+      let accessToken = String(body?.accessToken || '').trim();
+      const tokenHash = String(body?.tokenHash || '').trim();
       const newPassword = String(body?.newPassword || '');
-      if (!accessToken || newPassword.length < 6) {
+      if ((!accessToken && !tokenHash) || newPassword.length < 6) {
         return NextResponse.json(
           { success: false, message: 'کم از کم ۶ حروف کا نیا پاس ورڈ درج کریں۔' },
           { status: 400 }
         );
+      }
+
+      if (!accessToken && tokenHash) {
+        const { data: otpData, error: otpErr } = await supabase.auth.verifyOtp({
+          token_hash: tokenHash,
+          type: 'recovery',
+        });
+        if (otpErr || !otpData?.session?.access_token) {
+          return NextResponse.json(
+            { success: false, message: 'ری سیٹ لنک غیر معتبر یا زائد المیعاد ہے۔' },
+            { status: 401 }
+          );
+        }
+        accessToken = otpData.session.access_token;
       }
 
       const recoveryClient = createClient(getSupabaseUrl(), getSupabaseAnonKey(), {

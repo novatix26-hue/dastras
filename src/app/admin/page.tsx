@@ -113,7 +113,10 @@ export default function AdminPage() {
   const [loginLoading, setLoginLoading] = useState(false);
   const [resetSending, setResetSending] = useState(false);
   const [recoveryToken, setRecoveryToken] = useState<string | null>(null);
+  const [recoveryTokenHash, setRecoveryTokenHash] = useState<string | null>(null);
   const [recoveryNewPassword, setRecoveryNewPassword] = useState('');
+  const [showPasteRecovery, setShowPasteRecovery] = useState(false);
+  const [pastedRecoveryUrl, setPastedRecoveryUrl] = useState('');
 
   // ۲. ڈیش بورڈ ٹیبز اور ڈیٹا
   const [activeTab, setActiveTab] = useState<
@@ -212,14 +215,20 @@ export default function AdminPage() {
 
   const { showToast } = useToast();
 
-  // سیشن چیک کریں (سرور سائیڈ HttpOnly کوکی سے) اور ریکوری لنک ہیش سنبھالیں
+  // سیشن چیک کریں (سرور سائیڈ HttpOnly کوکی سے) اور ریکوری لنک ہیش/کوئری سنبھالیں
   useEffect(() => {
-    if (typeof window !== 'undefined' && window.location.hash) {
+    if (typeof window !== 'undefined') {
       const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
-      const type = hashParams.get('type');
+      const searchParams = new URLSearchParams(window.location.search);
+      const type = hashParams.get('type') || searchParams.get('type');
       const token = hashParams.get('access_token');
+      const tokenHash = searchParams.get('token_hash');
+
       if (type === 'recovery' && token) {
         setRecoveryToken(token);
+        window.history.replaceState({}, '', '/admin');
+      } else if (type === 'recovery' && tokenHash) {
+        setRecoveryTokenHash(tokenHash);
         window.history.replaceState({}, '', '/admin');
       }
     }
@@ -320,9 +329,35 @@ export default function AdminPage() {
     }
   };
 
+  const handleParsePastedRecoveryUrl = (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      const url = new URL(pastedRecoveryUrl.trim());
+      const hashParams = new URLSearchParams(url.hash.replace(/^#/, ''));
+      const searchParams = new URLSearchParams(url.search);
+      const token = hashParams.get('access_token');
+      const tokenHash = searchParams.get('token_hash') || searchParams.get('token');
+      if (token) {
+        setRecoveryToken(token);
+        setShowPasteRecovery(false);
+        setPastedRecoveryUrl('');
+        return;
+      }
+      if (tokenHash) {
+        setRecoveryTokenHash(tokenHash);
+        setShowPasteRecovery(false);
+        setPastedRecoveryUrl('');
+        return;
+      }
+      showToast('اس لنک میں ریکوری ٹوکن نہیں ملا۔ براہ کرم براؤزر کے ایڈریس بار والا پورا لنک پیسٹ کریں۔', 'error');
+    } catch {
+      showToast('درست لنک (URL) پیسٹ کریں۔', 'error');
+    }
+  };
+
   const handleCompleteRecovery = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!recoveryToken || recoveryNewPassword.length < 6) {
+    if ((!recoveryToken && !recoveryTokenHash) || recoveryNewPassword.length < 6) {
       showToast('کم از کم ۶ حروف کا نیا پاس ورڈ درج کریں۔', 'error');
       return;
     }
@@ -334,12 +369,14 @@ export default function AdminPage() {
         body: JSON.stringify({
           action: 'complete_recovery',
           accessToken: recoveryToken,
+          tokenHash: recoveryTokenHash,
           newPassword: recoveryNewPassword,
         }),
       });
       const data = await res.json();
       if (res.ok && data.success) {
         setRecoveryToken(null);
+        setRecoveryTokenHash(null);
         setRecoveryNewPassword('');
         setIsAuthenticated(true);
         setLoggedInEmail(data.email || '');
@@ -789,7 +826,7 @@ export default function AdminPage() {
   // لاگ ان اسکرین (سرور پر سخت توثیق، کوئی ہارڈ کوڈڈ پاس ورڈ یا بائی پاس نہیں)
   // -------------------------------------------------------------
   if (!isAuthenticated) {
-    if (recoveryToken) {
+    if (recoveryToken || recoveryTokenHash) {
       return (
         <div className="min-h-[75vh] flex items-center justify-center px-4 font-urdu-sans py-12">
           <div className="max-w-md w-full bg-white rounded-3xl p-8 sm:p-10 border border-slate-200 shadow-xl space-y-6">
@@ -879,19 +916,53 @@ export default function AdminPage() {
             </button>
           </form>
 
-          <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-xs">
-            <button
-              type="button"
-              onClick={handleRequestPasswordReset}
-              disabled={resetSending}
-              className="text-emerald-700 hover:underline font-bold flex items-center gap-1"
-            >
-              <Mail className="w-3.5 h-3.5" />
-              <span>{resetSending ? 'لنک بھیجا جا رہا ہے...' : 'پاس ورڈ بھول گئے؟ ری سیٹ لنک بھیجیں'}</span>
-            </button>
-            <Link href="/" className="text-slate-400 hover:text-slate-600">
-              واپس ہوم
-            </Link>
+          <div className="pt-2 border-t border-slate-100 space-y-3 text-xs">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <button
+                type="button"
+                onClick={handleRequestPasswordReset}
+                disabled={resetSending}
+                className="text-emerald-700 hover:underline font-bold flex items-center gap-1"
+              >
+                <Mail className="w-3.5 h-3.5" />
+                <span>{resetSending ? 'لنک بھیجا جا رہا ہے...' : 'پاس ورڈ بھول گئے؟ ری سیٹ لنک بھیجیں'}</span>
+              </button>
+              <Link href="/" className="text-slate-400 hover:text-slate-600">
+                واپس ہوم
+              </Link>
+            </div>
+
+            <div>
+              <button
+                type="button"
+                onClick={() => setShowPasteRecovery(!showPasteRecovery)}
+                className="text-[11px] text-slate-500 hover:text-emerald-700 underline"
+              >
+                اگر ای میل لنک localhost پر کھلا ہو تو یہاں کلک کریں
+              </button>
+              {showPasteRecovery && (
+                <form onSubmit={handleParsePastedRecoveryUrl} className="mt-2 space-y-2 bg-slate-50 p-3 rounded-xl border border-slate-200">
+                  <p className="text-[11px] text-slate-600">
+                    براؤزر کے ایڈریس بار سے <code dir="ltr">http://localhost:5173/#access_token=...</code> والا پورا لنک کاپی کر کے یہاں پیسٹ کریں:
+                  </p>
+                  <input
+                    type="text"
+                    required
+                    value={pastedRecoveryUrl}
+                    onChange={(e) => setPastedRecoveryUrl(e.target.value)}
+                    placeholder="http://localhost:5173/#access_token=..."
+                    dir="ltr"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs"
+                  />
+                  <button
+                    type="submit"
+                    className="w-full py-2 rounded-lg bg-slate-800 text-white font-bold text-xs"
+                  >
+                    ٹوکن کی تصدیق کر کے نیا پاس ورڈ سیٹ کریں
+                  </button>
+                </form>
+              )}
+            </div>
           </div>
         </div>
       </div>
