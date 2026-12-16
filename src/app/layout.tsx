@@ -80,9 +80,9 @@ export const metadata: Metadata = {
     images: ['/logo.png'],
   },
   verification: {
-    ...(process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION
-      ? { google: process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION }
-      : {}),
+    google:
+      process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION ||
+      's8BL-iKo_t8IGe8uRk0AV8hemcC5RfyDeBK8Z1q8q8g',
     ...(process.env.NEXT_PUBLIC_BING_VERIFICATION
       ? { other: { 'msvalidate.01': process.env.NEXT_PUBLIC_BING_VERIFICATION } }
       : {}),
