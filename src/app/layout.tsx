@@ -7,17 +7,85 @@ import { ToastProvider } from '@/components/Toast';
 import { getLivePetrolPrices, extractFuelSummary } from '@/lib/api/petrol';
 import { getTickerArticles } from '@/lib/supabaseClient';
 
+const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || 'https://dastras-five.vercel.app';
+
 export const metadata: Metadata = {
-  title: 'دسترس | پاکستان، آزاد کشمیر اور دنیا بھر کی تازہ ترین خبریں و معلومات',
-  description: 'پاکستان، آزاد جموں و کشمیر اور دنیا بھر کی بریکنگ نیوز، سیاست، کھیل، صحت، سائنس و ٹیکنالوجی، موبائل ریٹس، لائیو پٹرول قیمتیں، موسم اور اوقاتِ نماز کا مصدقہ اردو پلیٹ فارم۔',
-  keywords: ['دسترس', 'اردو خبریں', 'پاکستان نیوز', 'آزاد کشمیر', 'عالمی خبریں', 'موبائل ریٹس', 'پٹرول ریٹس', 'موسم پاکستان', 'اوقات نماز'],
-  authors: [{ name: 'دسترس ٹیم' }],
-  metadataBase: new URL('https://dastaras.pk'),
+  title: {
+    default: 'Dastras (دسترس) | پاکستان، آزاد کشمیر اور دنیا بھر کی تازہ ترین خبریں و معلومات',
+    template: '%s | Dastras دسترس',
+  },
+  description:
+    'Dastras (دسترس) پاکستان، آزاد جموں و کشمیر اور دنیا بھر کی بریکنگ نیوز، سیاست، کھیل، صحت، ٹیکنالوجی، موبائل ریٹس، لائیو پٹرول قیمتیں، موسم اور اوقاتِ نماز کا مصدقہ اردو پورٹل۔',
+  keywords: [
+    'Dastras',
+    'dastras',
+    'Dastaras',
+    'دسترس',
+    'دسترس نیوز',
+    'دسترس ویب سائٹ',
+    'Dastras News',
+    'Dastras Pakistan',
+    'اردو خبریں',
+    'پاکستان نیوز',
+    'آزاد کشمیر خبریں',
+    'موبائل ریٹس',
+    'پٹرول ریٹس',
+    'موسم پاکستان',
+    'اوقات نماز',
+  ],
+  authors: [{ name: 'Dastras (دسترس) ٹیم', url: SITE_URL }],
+  creator: 'Dastras (دسترس)',
+  publisher: 'Dastras (دسترس)',
+  metadataBase: new URL(SITE_URL),
+  alternates: {
+    canonical: SITE_URL,
+  },
+  robots: {
+    index: true,
+    follow: true,
+    googleBot: {
+      index: true,
+      follow: true,
+      'max-image-preview': 'large',
+      'max-snippet': -1,
+      'max-video-preview': -1,
+    },
+  },
+  icons: {
+    icon: '/logo.png',
+    shortcut: '/logo.png',
+    apple: '/logo.png',
+  },
   openGraph: {
-    title: 'دسترس - پاکستان، آزاد کشمیر اور دنیا بھر کا معتبر اردو نیٹ ورک',
-    description: 'پاکستان، آزاد جموں و کشمیر اور دنیا بھر سے لمحہ بہ لمحہ باوثوق بریکنگ نیوز، موبائل فون ریٹس اور لائیو یوٹیلیٹیز',
+    title: 'Dastras (دسترس) - پاکستان، آزاد کشمیر اور دنیا بھر کا معتبر اردو نیٹ ورک',
+    description:
+      'Dastras (دسترس) پر پاکستان، آزاد جموں و کشمیر اور دنیا بھر سے لمحہ بہ لمحہ باوثوق بریکنگ نیوز، موبائل فون ریٹس، پٹرول قیمتیں اور لائیو یوٹیلیٹیز',
+    url: SITE_URL,
+    siteName: 'Dastras - دسترس',
     type: 'website',
     locale: 'ur_PK',
+    images: [
+      {
+        url: '/logo.png',
+        width: 512,
+        height: 512,
+        alt: 'Dastras دسترس لوگو',
+      },
+    ],
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: 'Dastras (دسترس) | پاکستان و آزاد کشمیر کی تازہ ترین خبریں',
+    description: 'Dastras (دسترس) اردو نیوز، موبائل ریٹس، پٹرول قیمتیں، موسم اور اوقاتِ نماز۔',
+    images: ['/logo.png'],
+  },
+  verification: {
+    ...(process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION
+      ? { google: process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION }
+      : {}),
+    ...(process.env.NEXT_PUBLIC_BING_VERIFICATION
+      ? { other: { 'msvalidate.01': process.env.NEXT_PUBLIC_BING_VERIFICATION } }
+      : {}),
   },
 };
 
@@ -36,11 +104,47 @@ export default async function RootLayout({
 
   const { petrol: petrolPrice, diesel: dieselPrice, lpg: lpgPrice } = extractFuelSummary(petrolData);
 
+  const brandJsonLd = {
+    '@context': 'https://schema.org',
+    '@graph': [
+      {
+        '@type': 'WebSite',
+        '@id': `${SITE_URL}/#website`,
+        url: SITE_URL,
+        name: 'Dastras (دسترس)',
+        alternateName: ['دسترس', 'Dastras', 'Dastaras', 'دسترس نیوز', 'Dastras News'],
+        description:
+          'پاکستان، آزاد کشمیر اور دنیا بھر کی تازہ ترین اردو خبریں، تجزیے، موبائل ریٹس اور لائیو سروسز',
+        inLanguage: 'ur-PK',
+        potentialAction: {
+          '@type': 'SearchAction',
+          target: `${SITE_URL}/articles?q={search_term_string}`,
+          'query-input': 'required name=search_term_string',
+        },
+      },
+      {
+        '@type': 'NewsMediaOrganization',
+        '@id': `${SITE_URL}/#organization`,
+        name: 'Dastras (دسترس)',
+        alternateName: ['دسترس', 'Dastras', 'Dastaras'],
+        url: SITE_URL,
+        logo: {
+          '@type': 'ImageObject',
+          url: `${SITE_URL}/logo.png`,
+        },
+      },
+    ],
+  };
+
   return (
     <html lang="ur" dir="rtl">
       <head>
-        <link rel="icon" href="/favicon.ico" sizes="any" />
+        <link rel="icon" href="/logo.png" type="image/png" />
         <meta name="google-adsense-account" content={process.env.NEXT_PUBLIC_ADSENSE_CLIENT_ID || 'ca-pub-XXXXXXXXXXXXXXXX'} />
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(brandJsonLd) }}
+        />
         <script
           async
           src={`https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=${process.env.NEXT_PUBLIC_ADSENSE_CLIENT_ID || 'ca-pub-XXXXXXXXXXXXXXXX'}`}
