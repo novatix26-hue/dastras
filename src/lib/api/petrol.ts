@@ -17,15 +17,21 @@ export interface PetrolPricesData {
   effectiveFrom: string;
 }
 
+export interface FuelSummary {
+  petrol: number;
+  diesel: number;
+  lpg: number;
+}
+
 // اوگرا (OGRA) و پی ایس او (PSO) کے موجودہ سرکاری نوٹیفائیڈ بیس لائن ریٹس
 export const OFFICIAL_PETROL_PRICES: PetrolProduct[] = [
   {
     id: 'petrol',
     nameUrdu: 'پٹرول (سپر ۹۲)',
     nameEn: 'Motor Gasoline (Super Petrol)',
-    pricePerLiter: 312.00,
+    pricePerLiter: 311.00,
     change: -1.00,
-    previousPrice: 313.00,
+    previousPrice: 312.00,
     unit: 'روپے فی لیٹر',
     category: 'fuel',
   },
@@ -33,9 +39,9 @@ export const OFFICIAL_PETROL_PRICES: PetrolProduct[] = [
     id: 'diesel',
     nameUrdu: 'ہائی اسپیڈ ڈیزل (HSD)',
     nameEn: 'High Speed Diesel',
-    pricePerLiter: 346.00,
-    change: -2.00,
-    previousPrice: 348.00,
+    pricePerLiter: 319.00,
+    change: -27.00,
+    previousPrice: 346.00,
     unit: 'روپے فی لیٹر',
     category: 'fuel',
   },
@@ -63,8 +69,8 @@ export const OFFICIAL_PETROL_PRICES: PetrolProduct[] = [
     id: 'hobc',
     nameUrdu: 'ہائی اوکٹین (HOBC)',
     nameEn: 'High Octane (97 RON)',
-    pricePerLiter: 399.00,
-    change: 0.00,
+    pricePerLiter: 385.00,
+    change: -14.00,
     previousPrice: 399.00,
     unit: 'روپے فی لیٹر',
     category: 'fuel',
@@ -91,7 +97,15 @@ export const OFFICIAL_PETROL_PRICES: PetrolProduct[] = [
   },
 ];
 
-// قلیل مدتی میموری کیش (2 منٹ) تاکہ ایک ہی وقت آنے والی درخواستوں پر سرور بلاک نہ ہو
+export function extractFuelSummary(data?: PetrolPricesData | null): FuelSummary {
+  const items = data?.items || OFFICIAL_PETROL_PRICES;
+  const petrol = items.find((i) => i.id === 'petrol')?.pricePerLiter ?? 311.00;
+  const diesel = items.find((i) => i.id === 'diesel')?.pricePerLiter ?? 319.00;
+  const lpg = items.find((i) => i.id === 'lpg' || i.id === 'lpg_ogra')?.pricePerLiter ?? 294.08;
+  return { petrol, diesel, lpg };
+}
+
+// قلیل مدتی میموری کیش (صرف کامیاب لائیو فیچ کے لیے ۶۰ سیکنڈ)
 let cachedPricesData: PetrolPricesData | null = null;
 let lastFetchTimestamp = 0;
 
@@ -117,44 +131,55 @@ export function getLivePktTimestamp(): string {
 
 /**
  * پی ایس او (PSO) اور اوگرا (OGRA) ریگولیٹڈ ذرائع سے پٹرول، ڈیزل و ایل پی جی کی خودکار لائیو قیمتیں
- * کسی بھی پرانی یا فرضی کیشنگ کو روکنے کے لیے cache: 'no-store' استعمال کیا جاتا ہے۔
+ * تمام صفحات اور ہیڈر بار میں یکساں قیمتوں کے لیے واحد مرکز (Single Source of Truth)
  */
 export async function getLivePetrolPrices(forceFresh = false): Promise<PetrolPricesData> {
   const now = Date.now();
-  if (!forceFresh && cachedPricesData && now - lastFetchTimestamp < 2 * 60 * 1000) {
+  if (!forceFresh && cachedPricesData && now - lastFetchTimestamp < 60 * 1000) {
     return cachedPricesData;
   }
 
-  let items = [...OFFICIAL_PETROL_PRICES];
+  let items = OFFICIAL_PETROL_PRICES.map((item) => ({ ...item }));
   let isLivePetrolFetched = false;
   let isLiveLpgFetched = false;
 
   try {
-    // پی ایس او اور ایل پی جی دونوں ذرائع متوازی فیچ ہوں (cache: 'no-store' تاکہ کیش میں پرانی قیمتیں نہ رکیں)
     const [psoRes, lpgRes] = await Promise.allSettled([
       fetch('https://psopk.com/', {
         headers: {
-          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36 DastarasBot/1.0',
+          'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36 DastarasBot/2.0',
+          Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+          'Accept-Language': 'en-US,en;q=0.9,ur;q=0.8',
         },
-        signal: AbortSignal.timeout(4000),
+        signal: AbortSignal.timeout(8000),
         cache: 'no-store',
       }),
       fetch('https://lpggasprice.pk/', {
         headers: {
-          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36 DastarasBot/1.0',
+          'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36 DastarasBot/2.0',
+          Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+          'Accept-Language': 'en-US,en;q=0.9,ur;q=0.8',
         },
-        signal: AbortSignal.timeout(4000),
+        signal: AbortSignal.timeout(8000),
         cache: 'no-store',
       }),
     ]);
 
-    // ۱. پی ایس او پٹرول و ڈیزل پارسنگ (PSO Live Rates)
+    // ۱. پی ایس او پٹرول، ڈیزل و ہائی اوکٹین پارسنگ (PSO Live Rates)
     if (psoRes.status === 'fulfilled' && psoRes.value.ok) {
       try {
         const html = await psoRes.value.text();
-        const premierMatch = html.match(/alt="Euro5 Premier"[^>]*>[\s\S]*?<p class="fptitle">Rs\.?\s*([0-9]+(?:\.[0-9]+)?)\s*\/Ltr<\/p>/i);
-        const dieselMatch = html.match(/cetane5\.png"[\s\S]*?<p class="fptitle">Rs\.?\s*([0-9]+(?:\.[0-9]+)?)\s*\/Ltr<\/p>/i);
-        const hobcMatch = html.match(/alt="Euro5 Octane \+"[\s\S]*?<p class="fptitle">Rs\.?\s*([0-9]+(?:\.[0-9]+)?)\s*\/Ltr<\/p>/i);
+        const premierMatch = html.match(
+          /alt="Euro5 Premier"[^>]*>[\s\S]*?<p class="fptitle">Rs\.?\s*([0-9]+(?:\.[0-9]+)?)\s*\/Ltr<\/p>/i
+        );
+        const dieselMatch = html.match(
+          /cetane5\.png"[\s\S]*?<p class="fptitle">Rs\.?\s*([0-9]+(?:\.[0-9]+)?)\s*\/Ltr<\/p>/i
+        );
+        const hobcMatch = html.match(
+          /alt="Euro5 Octane \+"[^>]*>[\s\S]*?<p class="fptitle">Rs\.?\s*([0-9]+(?:\.[0-9]+)?)\s*\/Ltr<\/p>/i
+        );
 
         const livePetrol = premierMatch ? parseFloat(premierMatch[1]) : 0;
         const liveDiesel = dieselMatch ? parseFloat(dieselMatch[1]) : 0;
@@ -166,21 +191,30 @@ export async function getLivePetrolPrices(forceFresh = false): Promise<PetrolPri
               return {
                 ...p,
                 pricePerLiter: livePetrol,
-                change: livePetrol !== 312.00 ? Math.round((livePetrol - 312.00) * 100) / 100 : p.change,
+                change:
+                  livePetrol !== p.previousPrice
+                    ? Math.round((livePetrol - p.previousPrice) * 100) / 100
+                    : p.change,
               };
             }
             if (p.id === 'diesel' && liveDiesel > 0) {
               return {
                 ...p,
                 pricePerLiter: liveDiesel,
-                change: liveDiesel !== 346.00 ? Math.round((liveDiesel - 346.00) * 100) / 100 : p.change,
+                change:
+                  liveDiesel !== p.previousPrice
+                    ? Math.round((liveDiesel - p.previousPrice) * 100) / 100
+                    : p.change,
               };
             }
             if (p.id === 'hobc' && liveHobc > 0) {
               return {
                 ...p,
                 pricePerLiter: liveHobc,
-                change: liveHobc !== 399.00 ? Math.round((liveHobc - 399.00) * 100) / 100 : p.change,
+                change:
+                  liveHobc !== p.previousPrice
+                    ? Math.round((liveHobc - p.previousPrice) * 100) / 100
+                    : p.change,
               };
             }
             return p;
@@ -188,7 +222,7 @@ export async function getLivePetrolPrices(forceFresh = false): Promise<PetrolPri
           isLivePetrolFetched = true;
         }
       } catch (parseErr) {
-        console.warn('PSO Parse error:', parseErr);
+        console.warn('[Petrol API] PSO Parse error:', parseErr);
       }
     }
 
@@ -197,32 +231,46 @@ export async function getLivePetrolPrices(forceFresh = false): Promise<PetrolPri
       try {
         const lpgHtml = await lpgRes.value.text();
 
-        // 1. فی کلوگرام قیمت
-        const kgMatch = lpgHtml.match(/"priceSpecification"[\s\S]*?"price":\s*"([0-9.]+)"/i) ||
-                        lpgHtml.match(/Rs\.?\s*([0-9]+(?:\.[0-9]+)?)\s*per\s*kg/i);
+        const kgMatch =
+          lpgHtml.match(/id="stationOfficialKg"[^>]*>(?:₨|Rs\.?|PKR)?\s*([0-9]+(?:\.[0-9]+)?)/i) ||
+          lpgHtml.match(/id="monitorPerKg"[^>]*>(?:₨|Rs\.?|PKR)?\s*([0-9]+(?:\.[0-9]+)?)/i) ||
+          lpgHtml.match(/"priceSpecification"[\s\S]*?"price":\s*"([0-9.]+)"/i) ||
+          lpgHtml.match(/(?:₨|Rs\.?|PKR)\s*([0-9]+(?:\.[0-9]+)?)\s*(?:\/|\s*per)\s*kg/i);
+
         const liveLpgKg = kgMatch ? parseFloat(kgMatch[1]) : 0;
 
-        // 2. 11.8 کلو گھریلو سلنڈر قیمت
-        const cylMatch = lpgHtml.match(/Rs\.?\s*([0-9,]+(?:\.[0-9]+)?)\s*for a domestic 11\.8kg cylinder/i) ||
-                         lpgHtml.match(/domestic\s*11\.8\s*kg\s*cylinder[^\d]*Rs\.?\s*([0-9,]+(?:\.[0-9]+)?)/i);
-        const liveLpgCyl = cylMatch 
-          ? parseFloat(cylMatch[1].replace(/,/g, '')) 
-          : (liveLpgKg > 0 ? Math.round(liveLpgKg * 11.8 * 100) / 100 : 0);
+        const cylMatch =
+          lpgHtml.match(/id="stationOfficialCyl"[^>]*>(?:₨|Rs\.?|PKR)?\s*([0-9,]+(?:\.[0-9]+)?)/i) ||
+          lpgHtml.match(/id="monitorDomestic118"[^>]*>(?:₨|Rs\.?|PKR)?\s*([0-9,]+(?:\.[0-9]+)?)/i) ||
+          lpgHtml.match(/(?:₨|Rs\.?|PKR)\s*([0-9,]+(?:\.[0-9]+)?)\s*for a domestic 11\.8kg cylinder/i) ||
+          lpgHtml.match(/domestic\s*11\.8\s*kg\s*cylinder[^\d]*(?:₨|Rs\.?|PKR)?\s*([0-9,]+(?:\.[0-9]+)?)/i);
+
+        const liveLpgCyl = cylMatch
+          ? parseFloat(cylMatch[1].replace(/,/g, ''))
+          : liveLpgKg > 0
+          ? Math.round(liveLpgKg * 11.8 * 100) / 100
+          : 0;
 
         if (liveLpgKg > 150) {
           items = items.map((p) => {
-            if (p.id === 'lpg') {
+            if (p.id === 'lpg' || p.id === 'lpg_ogra') {
               return {
                 ...p,
                 pricePerLiter: liveLpgKg,
-                change: liveLpgKg !== 294.08 ? Math.round((liveLpgKg - 294.08) * 100) / 100 : p.change,
+                change:
+                  liveLpgKg !== p.previousPrice
+                    ? Math.round((liveLpgKg - p.previousPrice) * 100) / 100
+                    : p.change,
               };
             }
             if (p.id === 'lpg_cylinder' && liveLpgCyl > 1000) {
               return {
                 ...p,
                 pricePerLiter: liveLpgCyl,
-                change: liveLpgCyl !== 3470.09 ? Math.round((liveLpgCyl - 3470.09) * 100) / 100 : p.change,
+                change:
+                  liveLpgCyl !== p.previousPrice
+                    ? Math.round((liveLpgCyl - p.previousPrice) * 100) / 100
+                    : p.change,
               };
             }
             return p;
@@ -230,27 +278,35 @@ export async function getLivePetrolPrices(forceFresh = false): Promise<PetrolPri
           isLiveLpgFetched = true;
         }
       } catch (lpgErr) {
-        console.warn('LPG Parse error:', lpgErr);
+        console.warn('[Petrol API] LPG Parse error:', lpgErr);
       }
     }
   } catch (err) {
-    console.warn('Fuel/LPG fetch failed, using official baseline:', err);
+    console.warn('[Petrol API] Fuel/LPG fetch failed:', err);
+  }
+
+  // اگر اس ریکویسٹ میں PSO عارضی طور پر ناکام ہو لیکن پہلے سے لائیو کیش موجود ہو تو پرانی غلط بیس لائن کی بجائے تازہ لائیو کیش ہی برقرار رکھیں
+  if (!isLivePetrolFetched && cachedPricesData) {
+    return cachedPricesData;
   }
 
   const livePktTimestamp = getLivePktTimestamp();
 
   const result: PetrolPricesData = {
     items,
-    announcedBy: (isLivePetrolFetched || isLiveLpgFetched)
-      ? 'اوگرا (OGRA) و پی ایس او (PSO) آن لائن لائیو مصدقہ نرخ'
-      : 'اوگرا (OGRA) و وزارتِ پیٹرولیم، حکومتِ پاکستان',
+    announcedBy:
+      isLivePetrolFetched || isLiveLpgFetched
+        ? 'اوگرا (OGRA) و پی ایس او (PSO) آن لائن لائیو مصدقہ نرخ'
+        : 'اوگرا (OGRA) و وزارتِ پیٹرولیم، حکومتِ پاکستان',
     lastUpdated: livePktTimestamp,
     lastUpdatedPkt: livePktTimestamp,
     effectiveFrom: 'پاکستان، اسلام آباد، تمام صوبوں اور آزاد کشمیر کے لیے مصدقہ سرکاری نرخ',
   };
 
-  cachedPricesData = result;
-  lastFetchTimestamp = Date.now();
+  if (isLivePetrolFetched || isLiveLpgFetched) {
+    cachedPricesData = result;
+    lastFetchTimestamp = Date.now();
+  }
 
   return result;
 }

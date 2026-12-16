@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { PetrolPricesData, PetrolProduct } from '@/lib/api/petrol';
+import { syncSharedFuelFromData } from '@/components/LiveFuelBadge';
 import { Fuel, Flame, Calculator, TrendingUp, TrendingDown, ShieldCheck, ArrowLeftRight, CheckCircle2, Clock } from 'lucide-react';
 
 interface PetrolClientViewProps {
@@ -9,6 +10,10 @@ interface PetrolClientViewProps {
 }
 
 export default function PetrolClientView({ initialData }: PetrolClientViewProps) {
+  useEffect(() => {
+    syncSharedFuelFromData(initialData);
+  }, [initialData]);
+
   // فیول کیلکولیٹر اسٹیٹس
   const [distanceKm, setDistanceKm] = useState<number>(50);
   const [vehicleMileage, setVehicleMileage] = useState<number>(14); // 14 km per liter

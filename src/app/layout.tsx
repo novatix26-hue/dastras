@@ -5,7 +5,7 @@ import Navbar from '@/components/Navbar';
 import Ticker from '@/components/Ticker';
 import Footer from '@/components/Footer';
 import { ToastProvider } from '@/components/Toast';
-import { getLivePetrolPrices } from '@/lib/api/petrol';
+import { getLivePetrolPrices, extractFuelSummary } from '@/lib/api/petrol';
 import { getTickerArticles } from '@/lib/supabaseClient';
 
 export const metadata: Metadata = {
@@ -22,7 +22,8 @@ export const metadata: Metadata = {
   },
 };
 
-export const revalidate = 60; // خودکار 1 منٹ کیش اپڈیٹ
+export const dynamic = 'force-dynamic';
+export const revalidate = 0; // ہمیشہ تازہ ترین لائیو پٹرول، ڈیزل و ایل پی جی نرخ
 
 export default async function RootLayout({
   children,
@@ -34,9 +35,7 @@ export default async function RootLayout({
     getTickerArticles(25),
   ]);
 
-  const petrolPrice = petrolData?.items.find((i) => i.id === 'petrol')?.pricePerLiter || 312;
-  const dieselPrice = petrolData?.items.find((i) => i.id === 'diesel')?.pricePerLiter || 346;
-  const lpgPrice = petrolData?.items.find((i) => i.id === 'lpg')?.pricePerLiter || 294.08;
+  const { petrol: petrolPrice, diesel: dieselPrice, lpg: lpgPrice } = extractFuelSummary(petrolData);
 
   return (
     <html lang="ur" dir="rtl">
@@ -54,7 +53,7 @@ export default async function RootLayout({
           <TopBar initialPetrolPrice={petrolPrice} initialDieselPrice={dieselPrice} initialLpgPrice={lpgPrice} />
           {/* مستقل گلوبل ہیڈر اور بریکنگ نیوز ٹکر (ہر صفحے پر مستقل فعال اور 0ms فوری اسکرولنگ) */}
           <div className="sticky top-0 z-40 bg-white shadow-sm">
-            <Navbar petrolPrice={petrolPrice} lpgPrice={lpgPrice} />
+            <Navbar petrolPrice={petrolPrice} dieselPrice={dieselPrice} lpgPrice={lpgPrice} />
             <Ticker initialArticles={tickerArticles} />
           </div>
           <main className="flex-1 pb-16">

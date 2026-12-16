@@ -3,7 +3,8 @@ import Link from 'next/link';
 import { getLiveWeather } from '@/lib/api/weather';
 import { getLiveCurrencyRates } from '@/lib/api/currency';
 import { getLivePrayerTimings } from '@/lib/api/prayer';
-import { getLivePetrolPrices } from '@/lib/api/petrol';
+import { getLivePetrolPrices, extractFuelSummary } from '@/lib/api/petrol';
+import LiveFuelBadge from '@/components/LiveFuelBadge';
 import { CloudSun, DollarSign, Calendar, Clock, ShieldCheck, PhoneCall, Fuel } from 'lucide-react';
 
 interface TopBarProps {
@@ -21,18 +22,38 @@ export default async function TopBar({ initialPetrolPrice, initialDieselPrice, i
   ]);
 
   const usdRate = currency?.rates.find((r) => r.code === 'USD')?.rateAgainstPKR || 276.18;
-  const petrolPrice = initialPetrolPrice || petrolData?.items.find((i) => i.id === 'petrol')?.pricePerLiter || 312.00;
-  const dieselPrice = initialDieselPrice || petrolData?.items.find((i) => i.id === 'diesel')?.pricePerLiter || 346.00;
-  const lpgPrice = initialLpgPrice || petrolData?.items.find((i) => i.id === 'lpg')?.pricePerLiter || 294.08;
+  const fallbackSummary = extractFuelSummary(petrolData);
+  const petrolPrice = initialPetrolPrice ?? fallbackSummary.petrol;
+  const dieselPrice = initialDieselPrice ?? fallbackSummary.diesel;
+  const lpgPrice = initialLpgPrice ?? fallbackSummary.lpg;
 
-  // موجودہ عیسوی تاریخ اردو میں
+  // موجودہ عیسوی تاریخ پاکستان اسٹینڈرڈ ٹائم (PKT) میں
   const now = new Date();
-  const urduDays = ['اتوار', 'پیر', 'منگل', 'بدھ', 'جمعرات', 'جمعہ', 'ہفتہ'];
+  const pktParts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Asia/Karachi',
+    weekday: 'short',
+    day: 'numeric',
+    month: 'numeric',
+    year: 'numeric',
+  }).formatToParts(now);
+  const weekdayMap: Record<string, string> = {
+    Sun: 'اتوار',
+    Mon: 'پیر',
+    Tue: 'منگل',
+    Wed: 'بدھ',
+    Thu: 'جمعرات',
+    Fri: 'جمعہ',
+    Sat: 'ہفتہ',
+  };
   const urduMonths = [
     'جنوری', 'فروری', 'مارچ', 'اپریل', 'مئی', 'جون',
     'جولائی', 'اگست', 'ستمبر', 'اکتوبر', 'نومبر', 'دسمبر'
   ];
-  const gregorianUrdu = `${urduDays[now.getDay()]}، ${now.getDate()} ${urduMonths[now.getMonth()]} ${now.getFullYear()}ء`;
+  const pktDayName = weekdayMap[pktParts.find((p) => p.type === 'weekday')?.value || ''] || 'آج';
+  const pktDay = Number(pktParts.find((p) => p.type === 'day')?.value || now.getDate());
+  const pktMonth = Number(pktParts.find((p) => p.type === 'month')?.value || now.getMonth() + 1) - 1;
+  const pktYear = pktParts.find((p) => p.type === 'year')?.value || now.getFullYear();
+  const gregorianUrdu = `${pktDayName}، ${pktDay} ${urduMonths[pktMonth]} ${pktYear}ء`;
   const hijriUrdu = prayer?.hijriDate || '۲۷ جمادی الاول ۱۴۴۸ ہجری';
 
   return (
@@ -74,17 +95,13 @@ export default async function TopBar({ initialPetrolPrice, initialDieselPrice, i
             <span>USD: روپے {usdRate}</span>
           </Link>
 
-          {/* پٹرول، ڈیزل و ایل پی جی لائیو سرکاری ریٹ (تمام اسکرینز پر نمایاں) */}
-          <Link 
-            href="/petrol-prices" 
-            className="flex items-center gap-1.5 hover:text-amber-400 transition-colors bg-slate-800/80 px-2.5 py-1 rounded-lg border border-slate-700/60"
-            title="پاکستان میں پٹرول، ڈیزل اور ایل پی جی کے سرکاری نوٹیفائیڈ ریٹس"
-          >
-            <span className="text-amber-400 font-bold">⛽</span>
-            <span className="text-slate-100">پٹرول: روپے {petrolPrice}</span>
-            <span className="text-slate-400 hidden sm:inline">| ڈیزل: روپے {dieselPrice}</span>
-            <span className="text-amber-300 font-bold">| ایل پی جی: روپے {lpgPrice}</span>
-          </Link>
+          {/* پٹرول، ڈیزل و ایل پی جی لائیو سرکاری ریٹ (تمام صفحات کے ساتھ ہم آہنگ) */}
+          <LiveFuelBadge
+            variant="topbar"
+            initialPetrol={petrolPrice}
+            initialDiesel={dieselPrice}
+            initialLpg={lpgPrice}
+          />
 
           {/* فوری روابط */}
           <div className="hidden sm:flex items-center gap-3 border-r border-slate-700 pr-3 mr-1">
