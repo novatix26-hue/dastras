@@ -43,6 +43,7 @@ export default function Navbar({ petrolPrice = 311, dieselPrice = 319, lpgPrice 
     { href: '/', label: 'ہوم' },
     { href: '/category/pakistan', label: 'پاکستان', badge: 'اہم' },
     { href: '/category/azad-kashmir', label: 'آزاد کشمیر', badge: 'خصوصی' },
+    { href: '/articles', label: 'مضامین' },
     { href: '/jobs', label: 'جابز و ملازمتیں', icon: Briefcase, badge: 'نیا', highlight: true },
     { href: '/category/weird', label: 'عجیب و دلچسپ', badge: 'نیا' },
     { href: '/quran', label: 'قرآن مجید', icon: BookOpen, badge: 'تلاوت' },
