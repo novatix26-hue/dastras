@@ -1,6 +1,5 @@
 import type { Metadata } from 'next';
 import './globals.css';
-import TopBar from '@/components/TopBar';
 import Navbar from '@/components/Navbar';
 import Ticker from '@/components/Ticker';
 import Footer from '@/components/Footer';
@@ -50,7 +49,6 @@ export default async function RootLayout({
       </head>
       <body className="font-urdu-sans bg-slate-50 text-slate-900 min-h-screen flex flex-col selection:bg-emerald-100 selection:text-emerald-900">
         <ToastProvider>
-          <TopBar initialPetrolPrice={petrolPrice} initialDieselPrice={dieselPrice} initialLpgPrice={lpgPrice} />
           {/* مستقل گلوبل ہیڈر اور بریکنگ نیوز ٹکر (ہر صفحے پر مستقل فعال اور 0ms فوری اسکرولنگ) */}
           <div className="sticky top-0 z-40 bg-white shadow-sm">
             <Navbar petrolPrice={petrolPrice} dieselPrice={dieselPrice} lpgPrice={lpgPrice} />
