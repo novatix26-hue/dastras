@@ -35,25 +35,22 @@ const MONTH_MAP: Record<string, string> = {
 };
 
 export function getTodayPktIso(): string {
-  const parts = new Intl.DateTimeFormat('en-CA', {
+  return new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Asia/Karachi',
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',
   }).format(new Date());
-  return parts; // YYYY-MM-DD
 }
 
 export function parseDeadlineToIso(raw?: string | null): string | null {
   if (!raw) return null;
   const s = raw.trim();
 
-  // YYYY-MM-DD
   if (/^\d{4}-\d{2}-\d{2}$/.test(s)) {
     return s;
   }
 
-  // DD-MMM-YYYY e.g. 10-Jan-2027 or 31-Dec-2026
   const mmmMatch = s.match(/(\d{1,2})[-\/\s]([A-Za-z]{3})[-\/\s](\d{4})/);
   if (mmmMatch) {
     const day = mmmMatch[1].padStart(2, '0');
@@ -62,7 +59,6 @@ export function parseDeadlineToIso(raw?: string | null): string | null {
     if (mon) return `${year}-${mon}-${day}`;
   }
 
-  // DD-MM-YYYY e.g. 15-12-2026
   const numMatch = s.match(/(\d{1,2})[-\/](\d{1,2})[-\/](\d{4})/);
   if (numMatch) {
     const day = numMatch[1].padStart(2, '0');
@@ -146,7 +142,6 @@ async function scrapeIlmkidunyaAdmissions(todayIso: string): Promise<LiveAdmissi
       const lastDateMatch = containerText.match(/Last Date\s*([0-9]{1,2}-[A-Za-z]{3}-[0-9]{4})/i);
       const deadline = parseDeadlineToIso(lastDateMatch?.[1] || null);
 
-      // پرانی یا گزر چکی تاریخوں والے داخلے ہرگز شامل نہ کریں
       if (!deadline || deadline < todayIso) return;
 
       const universityName = cleanUniversityName(linkTitle);
@@ -197,9 +192,7 @@ async function scrapeEduvisionAdmissions(todayIso: string): Promise<LiveAdmissio
 
       const universityName = cleanUniversityName(instCell);
       const degreeLevel = inferUrduDegreeLevel(degreeCell);
-      const disciplinesText = disciplineCell
-        ? `مضامین و شعبہ جات: ${disciplineCell}۔ `
-        : '';
+      const disciplinesText = disciplineCell ? `مضامین و شعبہ جات: ${disciplineCell}۔ ` : '';
 
       results.push({
         title: `${universityName} — نئے داخلہ اشتہارات`,
@@ -218,22 +211,21 @@ async function scrapeEduvisionAdmissions(todayIso: string): Promise<LiveAdmissio
   return results;
 }
 
-// ان میموری کول ڈاؤن تاکہ ہر صفحہ لوڈ پر غیر ضروری ری اسکراپنگ نہ ہو (10 منٹ)
 let lastAutoSyncTime = 0;
 
 export async function syncLiveAdmissions(options: { force?: boolean } = {}): Promise<{
   success: boolean;
+  scrapedCount: number;
   syncedCount: number;
   removedExpiredCount: number;
   admissions: Admission[];
   skippedDueToCooldown?: boolean;
-  error?: string;
+  dbWriteWarning?: string;
 }> {
   const now = Date.now();
   const todayIso = getTodayPktIso();
   const supabase = getSupabaseAdmin();
 
-  // 1. ہمیشہ سب سے پہلے گزر چکی تاریخوں یا 2025 کے پرانے اشتہارات صاف کریں
   let removedExpiredCount = 0;
   try {
     const [{ data: expDeadlines }, { data: old2025 }] = await Promise.all([
@@ -245,7 +237,6 @@ export async function syncLiveAdmissions(options: { force?: boolean } = {}): Pro
     console.warn('[Admissions Sync] Cleanup warning:', cleanErr);
   }
 
-  // اگر کول ڈاؤن فعال ہو اور force نہ ہو تو موجودہ تازہ ڈیٹا بیس لسٹ واپس کریں
   if (!options.force && now - lastAutoSyncTime < 10 * 60 * 1000) {
     const { data: current } = await supabase
       .from('admissions')
@@ -258,6 +249,7 @@ export async function syncLiveAdmissions(options: { force?: boolean } = {}): Pro
     if (current && current.length >= 6) {
       return {
         success: true,
+        scrapedCount: 0,
         syncedCount: 0,
         removedExpiredCount,
         admissions: current as Admission[],
@@ -266,7 +258,6 @@ export async function syncLiveAdmissions(options: { force?: boolean } = {}): Pro
     }
   }
 
-  // 2. دونوں پاکستانی لائیو ایڈمیشن سورسز سے متوازی تازہ ترین داخلے حاصل کریں
   const [ikdList, eduList] = await Promise.all([
     scrapeIlmkidunyaAdmissions(todayIso),
     scrapeEduvisionAdmissions(todayIso),
@@ -274,7 +265,6 @@ export async function syncLiveAdmissions(options: { force?: boolean } = {}): Pro
 
   const combinedRaw = [...ikdList, ...eduList];
 
-  // یونیورسٹی + آخری تاریخ یا لنک کی بنیاد پر تکرار ختم کریں
   const seenKeys = new Set<string>();
   const uniqueCandidates: LiveAdmissionCandidate[] = [];
   for (const item of combinedRaw) {
@@ -287,6 +277,8 @@ export async function syncLiveAdmissions(options: { force?: boolean } = {}): Pro
   }
 
   let syncedCount = 0;
+  let dbWriteWarning: string | undefined;
+
   if (uniqueCandidates.length > 0) {
     const { data: existingRows } = await supabase
       .from('admissions')
@@ -319,6 +311,7 @@ export async function syncLiveAdmissions(options: { force?: boolean } = {}): Pro
       if (!insErr && inserted) {
         syncedCount = inserted.length;
       } else if (insErr) {
+        dbWriteWarning = insErr.message;
         console.warn('[Admissions Sync] Insert error:', insErr.message);
       }
     }
@@ -326,7 +319,6 @@ export async function syncLiveAdmissions(options: { force?: boolean } = {}): Pro
     lastAutoSyncTime = Date.now();
   }
 
-  // 3. تازہ ترین فعال فہرست واپس کریں
   const { data: finalRows } = await supabase
     .from('admissions')
     .select('*')
@@ -335,10 +327,21 @@ export async function syncLiveAdmissions(options: { force?: boolean } = {}): Pro
     .order('deadline', { ascending: true })
     .limit(40);
 
+  const dbList = (finalRows || []) as Admission[];
+  const liveFallbackList: Admission[] = uniqueCandidates
+    .slice(0, 30)
+    .sort((a, b) => (a.deadline || '9999').localeCompare(b.deadline || '9999'))
+    .map((c, idx) => ({
+      ...c,
+      id: `live-adm-${idx}-${c.deadline || 'open'}`,
+    }));
+
   return {
     success: true,
+    scrapedCount: uniqueCandidates.length,
     syncedCount,
     removedExpiredCount,
-    admissions: (finalRows || []) as Admission[],
+    admissions: dbList.length > 0 ? dbList : liveFallbackList,
+    ...(dbWriteWarning ? { dbWriteWarning } : {}),
   };
 }

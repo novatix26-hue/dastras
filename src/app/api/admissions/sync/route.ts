@@ -28,8 +28,10 @@ async function handleSync(force: boolean) {
             ? `${result.syncedCount} نئے داخلہ اشتہارات کامیابی کے ساتھ اپڈیٹ ہو گئے ہیں۔`
             : 'تمام داخلہ اشتہارات تازہ ترین اور فعال ہیں۔',
         syncedCount: result.syncedCount,
+        scrapedCount: result.scrapedCount,
         removedExpiredCount: result.removedExpiredCount,
         totalActive: result.admissions.length,
+        ...(result.dbWriteWarning ? { dbWriteWarning: result.dbWriteWarning } : {}),
         timestamp: new Date().toISOString(),
         durationMs: Date.now() - startTime,
         admissions: result.admissions,
