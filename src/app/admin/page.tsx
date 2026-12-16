@@ -329,14 +329,16 @@ export default function AdminPage() {
     }
   };
 
-  const handleParsePastedRecoveryUrl = (e: React.FormEvent) => {
+  const handleParsePastedRecoveryUrl = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      const url = new URL(pastedRecoveryUrl.trim());
+      const raw = pastedRecoveryUrl.trim();
+      const url = new URL(raw);
       const hashParams = new URLSearchParams(url.hash.replace(/^#/, ''));
       const searchParams = new URLSearchParams(url.search);
       const token = hashParams.get('access_token');
-      const tokenHash = searchParams.get('token_hash') || searchParams.get('token');
+      const tokenHash = searchParams.get('token_hash');
+
       if (token) {
         setRecoveryToken(token);
         setShowPasteRecovery(false);
@@ -349,7 +351,33 @@ export default function AdminPage() {
         setPastedRecoveryUrl('');
         return;
       }
-      showToast('اس لنک میں ریکوری ٹوکن نہیں ملا۔ براہ کرم براؤزر کے ایڈریس بار والا پورا لنک پیسٹ کریں۔', 'error');
+
+      // اگر ای میل کا براہِ راست supabase.co/auth/v1/verify لنک پیسٹ کیا گیا ہو
+      if (url.pathname.startsWith('/auth/v1/verify')) {
+        setLoginLoading(true);
+        try {
+          const res = await fetch('/api/admin/auth', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'resolve_verify_url', verifyUrl: raw }),
+          });
+          const data = await res.json();
+          if (res.ok && data.success && (data.accessToken || data.tokenHash)) {
+            if (data.accessToken) setRecoveryToken(data.accessToken);
+            if (data.tokenHash) setRecoveryTokenHash(data.tokenHash);
+            setShowPasteRecovery(false);
+            setPastedRecoveryUrl('');
+            showToast('ای میل لنک کی تصدیق ہو گئی! اب نیا پاس ورڈ سیٹ کریں۔', 'success');
+            return;
+          }
+          showToast(data.message || 'لنک تصدیق نہیں ہو سکا۔ نیا ری سیٹ لنک منگوائیں۔', 'error');
+        } finally {
+          setLoginLoading(false);
+        }
+        return;
+      }
+
+      showToast('اس لنک میں ریکوری ٹوکن نہیں ملا۔ ای میل سے Reset Password لنک کاپی کر کے پیسٹ کریں۔', 'error');
     } catch {
       showToast('درست لنک (URL) پیسٹ کریں۔', 'error');
     }
@@ -936,29 +964,30 @@ export default function AdminPage() {
               <button
                 type="button"
                 onClick={() => setShowPasteRecovery(!showPasteRecovery)}
-                className="text-[11px] text-slate-500 hover:text-emerald-700 underline"
+                className="text-[11px] text-emerald-800 hover:text-emerald-950 font-bold underline"
               >
-                اگر ای میل لنک localhost پر کھلا ہو تو یہاں کلک کریں
+                اگر ای میل لنک پر کلک کرنے سے سائٹ نہ کھلے تو یہاں کلک کریں
               </button>
               {showPasteRecovery && (
                 <form onSubmit={handleParsePastedRecoveryUrl} className="mt-2 space-y-2 bg-slate-50 p-3 rounded-xl border border-slate-200">
-                  <p className="text-[11px] text-slate-600">
-                    براؤزر کے ایڈریس بار سے <code dir="ltr">http://localhost:5173/#access_token=...</code> والا پورا لنک کاپی کر کے یہاں پیسٹ کریں:
+                  <p className="text-[11px] text-slate-700 leading-relaxed">
+                    اپنے ای میل میں <strong>Reset Password</strong> بٹن پر رائٹ کلک (یا موبائل پر دبا کر) <strong>Copy link address</strong> منتخب کریں اور کلک کیے بغیر وہ لنک یہاں پیسٹ کریں:
                   </p>
                   <input
                     type="text"
                     required
                     value={pastedRecoveryUrl}
                     onChange={(e) => setPastedRecoveryUrl(e.target.value)}
-                    placeholder="http://localhost:5173/#access_token=..."
+                    placeholder="https://xplbrohvzkruroghomaq.supabase.co/auth/v1/verify?..."
                     dir="ltr"
                     className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs"
                   />
                   <button
                     type="submit"
-                    className="w-full py-2 rounded-lg bg-slate-800 text-white font-bold text-xs"
+                    disabled={loginLoading}
+                    className="w-full py-2 rounded-lg bg-slate-800 text-white font-bold text-xs disabled:opacity-50"
                   >
-                    ٹوکن کی تصدیق کر کے نیا پاس ورڈ سیٹ کریں
+                    {loginLoading ? 'تصدیق ہو رہی ہے...' : 'ای میل لنک کی تصدیق کر کے نیا پاس ورڈ سیٹ کریں'}
                   </button>
                 </form>
               )}

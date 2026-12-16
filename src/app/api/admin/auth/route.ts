@@ -47,6 +47,55 @@ export async function POST(request: Request) {
       });
     }
 
+    // ای میل میں موجود Supabase verify لنک سے براہِ راست ٹوکن نکالنا (بغیر localhost کھولے)
+    if (action === 'resolve_verify_url') {
+      const verifyUrlRaw = String(body?.verifyUrl || '').trim();
+      try {
+        const parsedVerify = new URL(verifyUrlRaw);
+        const expectedHost = new URL(getSupabaseUrl()).host;
+        if (
+          parsedVerify.protocol !== 'https:' ||
+          parsedVerify.host !== expectedHost ||
+          !parsedVerify.pathname.startsWith('/auth/v1/verify')
+        ) {
+          return NextResponse.json(
+            { success: false, message: 'صرف درست Supabase تصدیقی لنک قبول کیا جاتا ہے۔' },
+            { status: 400 }
+          );
+        }
+
+        const verifyRes = await fetch(parsedVerify.toString(), { redirect: 'manual' });
+        const location = verifyRes.headers.get('location') || '';
+        if (location) {
+          const locUrl = new URL(location);
+          const hashParams = new URLSearchParams(locUrl.hash.replace(/^#/, ''));
+          const queryParams = new URLSearchParams(locUrl.search);
+          const accessToken = hashParams.get('access_token');
+          const tokenHash = queryParams.get('token_hash');
+          const errDesc = hashParams.get('error_description') || queryParams.get('error_description');
+
+          if (accessToken) {
+            return NextResponse.json({ success: true, accessToken });
+          }
+          if (tokenHash) {
+            return NextResponse.json({ success: true, tokenHash });
+          }
+          if (errDesc) {
+            return NextResponse.json(
+              { success: false, message: 'یہ ای میل لنک پہلے استعمال ہو چکا ہے یا زائد المیعاد ہو گیا ہے؛ نیا ری سیٹ لنک منگوائیں۔' },
+              { status: 400 }
+            );
+          }
+        }
+        return NextResponse.json(
+          { success: false, message: 'لنک کی میعاد ختم ہو چکی ہے یا یہ پہلے کھولا جا چکا ہے۔ نیا ری سیٹ لنک منگوا کر صرف لنک کاپی کریں (کلک کیے بغیر)۔' },
+          { status: 400 }
+        );
+      } catch {
+        return NextResponse.json({ success: false, message: 'درست لنک پیسٹ کریں۔' }, { status: 400 });
+      }
+    }
+
     // ای میل ریکوری لنک کے ذریعے نیا پاس ورڈ سیٹ کرنا
     if (action === 'complete_recovery') {
       let accessToken = String(body?.accessToken || '').trim();
