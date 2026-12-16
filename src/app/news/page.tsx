@@ -3,7 +3,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import Image from 'next/image';
 import { getNewsArticles } from '@/lib/supabaseClient';
-import { formatUrduDate } from '@/lib/utils';
+import { formatUrduDate, cleanUrduSnippet } from '@/lib/utils';
 import { 
   Flame, 
   Clock, 
@@ -152,7 +152,7 @@ export default async function NewsListingPage({
               </Link>
 
               <p className="text-slate-600 text-base sm:text-lg line-clamp-4 leading-relaxed pt-1">
-                {breakingItem.summary || breakingItem.content.slice(0, 160) + '...'}
+                {cleanUrduSnippet(breakingItem.summary || breakingItem.content, 180)}
               </p>
             </div>
 
@@ -225,7 +225,7 @@ export default async function NewsListingPage({
                     </Link>
 
                     <p className="text-slate-600 text-sm line-clamp-3 leading-relaxed">
-                      {news.summary || news.content.slice(0, 110) + '...'}
+                      {cleanUrduSnippet(news.summary || news.content, 130)}
                     </p>
                   </div>
                 </div>

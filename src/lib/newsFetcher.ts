@@ -57,6 +57,9 @@ const BOILERPLATE_PATTERNS: RegExp[] = [
   /^Live latest Urdu news/i,
   /^پہلا صفحہ\s+بریتھ پاکستان/,
   /^سیکشن\s+صفحۂ اول/,
+  /Hide from Homepage/i,
+  /copyright:\s*show/i,
+  /^title:\s*/i,
 ];
 
 export function stripHtml(html: unknown): string {
@@ -370,66 +373,16 @@ export function buildCleanSummary(title: string, fullText: string): string {
   return `${safe}۔`;
 }
 
-function inferAnalyticalTopic(combinedText: string, fallbackCategory: ArticleCategory): string {
-  if (/(طبی|صحت|ڈاکٹر|ہسپتال|بیمار|علاج|ادویات|جنسی|سیکس|نفسیاتی|ورزش|غذائ|کینسر|ذیابیطس|دل کی دھڑکن)/.test(combinedText)) {
-    return 'health';
-  }
-  if (/(کرکٹ|پی ایس ایل|آئی پی ایل|میچ|ٹیم|کھلاڑی|اسپورٹس|اولمپکس|فٹبال|ہاکی|ورلڈ کپ|بیٹسمین|باؤلر)/.test(combinedText)) {
-    return 'sports';
-  }
-  if (/(اسٹاک|معیشت|معاشی|بینک|روپے|ڈالر|سونا|تولہ|پیٹرول|ڈیزل|بجلی|گیس|آئی ایم ایف|ٹیکس|برآمدات|درآمدات|مہنگائی|مانیٹری پالیسی)/.test(combinedText)) {
-    return 'business';
-  }
-  if (/(مصنوعی ذہانت|اے آئی|چیٹ جی پی ٹی|ٹیکنالوجی|سافٹ ویئر|اسمارٹ فون|انٹرنیٹ|سائبر|ایپ|ڈیجیٹل|کمپیوٹر|ڈرون)/.test(combinedText)) {
-    return 'technology';
-  }
-  if (/(کشمیر|مظفرآباد|میرپور|راولاکوٹ|باغ|نیلم|کوٹلی)/.test(combinedText)) {
-    return 'azad-kashmir';
-  }
-  return fallbackCategory;
-}
+const EXTRA_END_BOILERPLATE_REGEX =
+  /\s*(?:تجزیہ و پسِ منظر:\s*)?(?:قومی سطح پر|آزاد جموں و کشمیر اور خطے کے سماجی|عالمی سفارت کاری اور بین الاقوامی|معاشی اور کاروباری نقطۂ نظر سے|کھیلوں کے میدان میں|جدید ٹیکنالوجی اور ڈیجیٹل دنیا کے تناظر میں|طبی و صحتِ عامہ کے حوالے سے|سماجی و انسانی دلچسپی کے لحاظ سے)[\s\S]*?(?:ڈیسک\s*—\s*ماخذ:[^\n)]+\))?\s*$/g;
 
-/**
- * خبر کے اصل مواد، اعداد و شمار اور موضوع کی بنیاد پر منفرد صحافتی تجزیہ تیار کریں (جب AI دستیاب نہ ہو)
- */
-function generateContextualUrduAnalysis(
-  title: string,
-  fullText: string,
-  category: ArticleCategory,
-  categoryUrdu: string,
-  sourceName: string
-): string {
-  const combined = `${title} ${fullText}`;
-  const cleanTitle = title.replace(/\s*[-–|]\s*[^-–|]+$/, '').trim();
-  const effectiveTopic = inferAnalyticalTopic(combined, category);
-
-  // متن سے اہم اعداد و شمار یا فیصد/رقم نکالیں
-  const numbersMatch = combined.match(/\d[\d,.]*\s*(?:فیصد|ارب|کروڑ|لاکھ|ہزار|ملین|بلین|روپے|ڈالر|افراد|میچ|رنز|وکٹ|گول|سال|ماہ|دن|میگاواٹ|کلومیٹر)?/g);
-  const highlightedNumbers = Array.from(
-    new Set((numbersMatch || []).map((n) => n.trim()).filter((n) => n.length >= 2))
-  ).slice(0, 3);
-
-  const numbersNote =
-    highlightedNumbers.length > 0
-      ? ` سامنے آنے والے اعداد و شمار (${highlightedNumbers.join('، ')}) اس پیش رفت کی عملی اہمیت اور وسعت کو واضح کرتے ہیں۔`
-      : '';
-
-  const categoryInsights: Record<string, string> = {
-    pakistan: `قومی سطح پر "${cleanTitle}" سے متعلق یہ پیش رفت پالیسی سازی، گورننس اور عوامی مفادات کے تناظر میں خاص اہمیت رکھتی ہے۔${numbersNote} مبصرین کے نزدیک اس معاملے کے آئندہ مرحلے میں متعلقہ اداروں کے عملی اقدامات اور پارلیمانی یا انتظامی ردعمل کلیدی کردار ادا کریں گے۔`,
-    'azad-kashmir': `آزاد جموں و کشمیر اور خطے کے سماجی و انتظامی ماحول میں "${cleanTitle}" کی خبر مقامی شہریوں کے لیے براہِ راست اہمیت رکھتی ہے۔${numbersNote} علاقائی مبصرین کا خیال ہے کہ ایسے معاملات پر بروقت پیش رفت عوامی سہولیات اور مقامی استحکام پر مثبت اثر ڈال سکتی ہے۔`,
-    international: `عالمی سفارت کاری اور بین الاقوامی صورتحال کے پس منظر میں "${cleanTitle}" کا واقعہ علاقائی توازن اور عالمی معیشت و سیاست پر دور رس اثرات مرتب کر سکتا ہے۔${numbersNote} بین الاقوامی امور کے ماہرین کے مطابق اس پیش رفت کے اثرات آنے والے دنوں میں عالمی منڈیوں اور سفارتی روابط میں نمایاں طور پر دیکھے جا سکیں گے۔`,
-    business: `معاشی اور کاروباری نقطۂ نظر سے "${cleanTitle}" کی پیش رفت مارکیٹ کے رجحانات، سرمایہ کاری اور مہنگائی کے دباؤ کو سمجھنے کے لیے اہم اشارہ ہے۔${numbersNote} معاشی تجزیہ کاروں کا ماننا ہے کہ کاروباری برادری اور صارفین دونوں کے لیے اس فیصلے یا تبدیلی کے اثرات آئندہ مالیاتی اشاریوں میں ظاہر ہوں گے۔`,
-    sports: `کھیلوں کے میدان میں "${cleanTitle}" کا نتیجہ کھلاڑیوں کی حالیہ کارکردگی، ٹیم کی حکمتِ عملی اور شائقین کی توقعات کی عکاسی کرتا ہے۔${numbersNote} اسپورٹس مبصرین کے مطابق اس پیش رفت سے آئندہ مقابلوں میں ٹیم کے اعتماد اور درجہ بندی پر واضح فرق پڑ سکتا ہے۔`,
-    technology: `جدید ٹیکنالوجی اور ڈیجیٹل دنیا کے تناظر میں "${cleanTitle}" اس بات کی علامت ہے کہ مصنوعی ذہانت اور سائنسی جدت روزمرہ زندگی اور صنعتوں کو تیزی سے بدل رہی ہے۔${numbersNote} ٹیک ماہرین کے نزدیک صارفین اور اداروں کے لیے ان نئی تبدیلیوں سے ہم آہنگ ہونا وقت کا اہم تقاضا بن چکا ہے۔`,
-    health: `طبی و صحتِ عامہ کے حوالے سے "${cleanTitle}" کی رپورٹ قارئین میں آگاہی بڑھانے اور احتیاطی تدابیر اختیار کرنے کے لیے نہایت مفید ہے۔${numbersNote} ماہرینِ صحت اس بات پر زور دیتے ہیں کہ مستند طبی معلومات کی روشنی میں بروقت تشخیص، کھلی مشاورت اور متوازن طرزِ زندگی کئی پیچیدگیوں سے بچاؤ میں مددگار ثابت ہوتا ہے۔`,
-    weird: `سماجی و انسانی دلچسپی کے لحاظ سے "${cleanTitle}" کا یہ منفرد واقعہ عام معمولات سے ہٹ کر قارئین کی توجہ کا مرکز بنا ہوا ہے۔${numbersNote} ماہرین کے مطابق ایسے غیر معمولی واقعات جدید دور میں معاشرتی رویوں اور انسانی تجسس کے نئے پہلو سامنے لاتے ہیں۔`,
-  };
-
-  const baseInsight =
-    categoryInsights[effectiveTopic] ||
-    `"${cleanTitle}" سے جڑی یہ پیش رفت اپنے شعبے میں غیر معمولی اہمیت کی حامل ہے۔${numbersNote} متعلقہ حلقوں اور ماہرین کے مطابق اس کے اثرات آنے والے دنوں میں مزید واضح ہو کر سامنے آئیں گے۔`;
-
-  return `تجزیہ و پسِ منظر:\n${baseInsight} (${categoryUrdu} ڈیسک — ماخذ: ${sourceName})`;
+export function stripUnnecessaryNewsSuffix(text: string): string {
+  return text
+    .replace(EXTRA_END_BOILERPLATE_REGEX, '')
+    .replace(/\s*\([^)]*ڈیسک\s*—\s*ماخذ:[^)]*\)\s*$/g, '')
+    .replace(/\n*\s*title:[\s\S]*?Hide from Homepage\s*/gi, '')
+    .replace(/\s*copyright:\s*show[\s\S]*?Hide from Homepage\s*/gi, '')
+    .trim();
 }
 
 function generateLocalSlug(title: string): string {
@@ -522,9 +475,9 @@ ${truncatedInput}
           : cleanParagraph(parsed.content || '');
 
         const analysisText = parsed.analysis ? cleanParagraph(parsed.analysis) : '';
-        const finalContent = analysisText
-          ? `${reportBody}\n\nتجزیہ و پسِ منظر:\n${analysisText}`
-          : reportBody || sourceBody;
+        const finalContent = stripUnnecessaryNewsSuffix(
+          analysisText ? `${reportBody}\n\nتجزیہ و پسِ منظر:\n${analysisText}` : reportBody || sourceBody
+        );
 
         const cleanSummary = buildCleanSummary(parsed.seo_title || cleanTitle, parsed.summary || finalContent);
 
@@ -545,17 +498,16 @@ ${truncatedInput}
     }
   }
 
-  // فال بیک: اگر GEMINI_API_KEY دستیاب نہ ہو یا کام نہ کرے تو مکمل استخراج شدہ خبر + سیاق و سباق پر مبنی تجزیہ
+  // فال بیک: اگر GEMINI_API_KEY دستیاب نہ ہو یا کام نہ کرے تو صرف اصل اور مکمل خبر بغیر کسی غیر ضروری اضافی جملے کے محفوظ کریں
   const paragraphs = sourceBody
     .split(/\n{2,}/)
     .map((p) => cleanParagraph(p))
-    .filter((p) => p.length > 0);
+    .filter((p) => p.length > 0 && !isBoilerplateParagraph(p));
 
-  // اگر پیراگراف بہت زیادہ ہوں تو معقول حد (12 پیراگراف / ~4500 حروف) تک رکھیں تاکہ مکمل خبر محفوظ رہے
   const selectedParagraphs: string[] = [];
   let accLen = 0;
   for (const p of paragraphs) {
-    if (selectedParagraphs.length >= 12 || (accLen > 3800 && selectedParagraphs.length >= 3)) break;
+    if (selectedParagraphs.length >= 12 || (accLen > 4200 && selectedParagraphs.length >= 3)) break;
     selectedParagraphs.push(p);
     accLen += p.length;
   }
@@ -563,28 +515,18 @@ ${truncatedInput}
   const completeReport =
     selectedParagraphs.length > 0
       ? selectedParagraphs.join('\n\n')
-      : hasUrduText(cleanTitle)
-      ? cleanTitle
-      : `${cleanTitle}`;
+      : cleanTitle;
 
-  const analysisSection = generateContextualUrduAnalysis(
-    cleanTitle,
-    completeReport,
-    category,
-    categoryUrdu,
-    sourceName
-  );
-
-  const summary = buildCleanSummary(cleanTitle, completeReport);
-  const content = `${completeReport}\n\n${analysisSection}`;
+  const cleanReport = stripUnnecessaryNewsSuffix(completeReport);
+  const summary = buildCleanSummary(cleanTitle, cleanReport);
 
   return {
     title: cleanTitle,
     slug: generateLocalSlug(cleanTitle),
     meta_description: `${cleanTitle}۔ ${summary.slice(0, 130)}`,
     summary,
-    content,
-    keywords: [categoryUrdu, 'پاکستان', 'تازہ ترین', 'تجزیہ'],
+    content: cleanReport,
+    keywords: [categoryUrdu, 'پاکستان', 'تازہ ترین'],
     usedAi: false,
   };
 }

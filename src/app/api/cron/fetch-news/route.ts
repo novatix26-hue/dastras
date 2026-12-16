@@ -20,6 +20,7 @@ const RSS_FEEDS: {
   name: string;
   url: string;
   isBreaking?: boolean;
+  autoClassify?: boolean;
 }[] = [
   // ۱. پاکستان کی بریکنگ و قومی خبریں
   {
@@ -98,18 +99,20 @@ const RSS_FEEDS: {
     url: 'https://www.express.pk/business/feed/',
   },
 
-  // ۶. سائنس و ٹیکنالوجی
+  // ۶. عمومی اردو نیوز و سائنس/ٹیکنالوجی (سمارٹ کیٹیگری درجہ بندی کے ساتھ)
   {
-    category: 'technology',
-    categoryUrdu: 'ٹیکنالوجی',
+    category: 'pakistan',
+    categoryUrdu: 'پاکستان',
     name: 'انڈیپینڈنٹ اردو',
     url: 'https://www.independenturdu.com/rss.xml',
+    autoClassify: true,
   },
   {
-    category: 'technology',
-    categoryUrdu: 'ٹیکنالوجی',
-    name: 'اے آر وائی اردو ٹیکنالوجی',
+    category: 'pakistan',
+    categoryUrdu: 'پاکستان',
+    name: 'اے آر وائی اردو',
     url: 'https://urdu.arynews.tv/feed/',
+    autoClassify: true,
   },
 
   // ۷. صحت و طب
@@ -208,9 +211,41 @@ export async function POST(request: Request) {
   return handleFetchNews(request);
 }
 
+function inferSmartCategory(
+  title: string,
+  body: string,
+  defaultCat: ArticleCategory,
+  defaultUrdu: string
+): { category: ArticleCategory; categoryUrdu: string } {
+  const txt = `${title} ${body.slice(0, 500)}`;
+  if (/(کشمیر|مظفرآباد|میرپور|راولاکوٹ|باغ|نیلم|کوٹلی)/.test(txt)) {
+    return { category: 'azad-kashmir', categoryUrdu: 'آزاد کشمیر' };
+  }
+  if (/(کرکٹ|پی ایس ایل|آئی پی ایل|ٹیسٹ میچ|ون ڈے|ٹی ٹوئنٹی|کھلاڑی|فٹبال|ہاکی|کوہلی|بابر اعظم|شاہین)/.test(txt)) {
+    return { category: 'sports', categoryUrdu: 'کھیل' };
+  }
+  if (/(مصنوعی ذہانت|اے آئی|چیٹ جی پی ٹی|اسمارٹ فون|ایپ|سافٹ ویئر|انٹرنیٹ|واٹس ایپ|سائبر|گوگل|ایپل|ٹیکنالوجی)/.test(txt)) {
+    return { category: 'technology', categoryUrdu: 'ٹیکنالوجی' };
+  }
+  if (/(طبی|صحت|ڈاکٹر|ہسپتال|بیماری|علاج|ادویات|ویکسین|شوگر|کینسر|دل کا)/.test(txt)) {
+    return { category: 'health', categoryUrdu: 'صحت' };
+  }
+  if (/(اسٹاک|روپے|ڈالر|پیٹرول|ڈیزل|سونا|تولہ|آئی ایم ایف|معیشت|بجٹ|بینک|مہنگائی|ٹیکس)/.test(txt)) {
+    return { category: 'business', categoryUrdu: 'کاروبار' };
+  }
+  if (/(ٹرمپ|بائیڈن|امریکا|اسرائیل|غزہ|ایران|روس|یوکرین|چین|بھارت|برطانیہ|اقوام متحدہ|سفارت)/.test(txt) && !/(پاکستان|اسلام آباد|لاہور|کراچی|پنجاب|سندھ|پشاور|کوئٹہ)/.test(txt)) {
+    return { category: 'international', categoryUrdu: 'عالمی' };
+  }
+  return { category: defaultCat, categoryUrdu: defaultUrdu };
+}
+
+let isFetchNewsRunning = false;
+let lastFetchNewsAt = 0;
+
 async function handleFetchNews(request: Request) {
   const url = new URL(request.url);
   const secretParam = url.searchParams.get('key');
+  const forceRun = url.searchParams.get('force') === '1';
   const cronHeader = request.headers.get('authorization');
   const customSecret = request.headers.get('x-cron-secret');
   const expectedSecret = process.env.CRON_SECRET;
@@ -232,9 +267,22 @@ async function handleFetchNews(request: Request) {
     );
   }
 
+  const now = Date.now();
+  if (isFetchNewsRunning || (!forceRun && !adminSession && lastFetchNewsAt > 0 && now - lastFetchNewsAt < 8 * 60 * 1000)) {
+    return NextResponse.json({
+      success: true,
+      skipped: true,
+      message: 'خبر سنک پہلے ہی جاری ہے یا حال ہی میں مکمل ہوئی ہے۔',
+      timestamp: new Date().toISOString(),
+    });
+  }
+
+  isFetchNewsRunning = true;
   const startTime = Date.now();
   const TIME_BUDGET_MS = 46000; // ورسل 60 سیکنڈ لِمٹ سے محفوظ رہنے کے لیے
   const hasGemini = Boolean(process.env.GEMINI_API_KEY);
+  const seenUrlsInRun = new Set<string>();
+  const seenTitlesInRun = new Set<string>();
 
   const results = {
     feedsProcessed: 0,
@@ -245,6 +293,8 @@ async function handleFetchNews(request: Request) {
     savedArticles: [] as { id?: string; title: string; slug: string; category: string; contentLength: number }[],
     errors: [] as string[],
   };
+
+  try {
 
   for (const feed of RSS_FEEDS) {
     if (Date.now() - startTime > TIME_BUDGET_MS) {
@@ -309,15 +359,27 @@ async function handleFetchNews(request: Request) {
 
         if (!itemLink || typeof itemLink !== 'string') continue;
 
-        const existsRaw = await checkNewsArticleExists(itemLink);
-        if (existsRaw) {
+        const rawTitle = stripHtml(
+          (typeof item.title === 'string' ? item.title : item.title?._) || 'تازہ ترین اہم خبر'
+        );
+        const normalizedTitleKey = rawTitle
+          .replace(/\s*[-–|]\s*[^-–|]+$/, '')
+          .replace(/[^\u0600-\u06FFa-zA-Z0-9]/g, '')
+          .toLowerCase();
+
+        if (seenUrlsInRun.has(itemLink) || (normalizedTitleKey && seenTitlesInRun.has(normalizedTitleKey))) {
           results.duplicatesSkipped++;
           continue;
         }
 
-        const rawTitle = stripHtml(
-          (typeof item.title === 'string' ? item.title : item.title?._) || 'تازہ ترین اہم خبر'
-        );
+        const existsRaw = await checkNewsArticleExists(itemLink, rawTitle);
+        if (existsRaw) {
+          seenUrlsInRun.add(itemLink);
+          if (normalizedTitleKey) seenTitlesInRun.add(normalizedTitleKey);
+          results.duplicatesSkipped++;
+          continue;
+        }
+
         const rawDesc = stripHtml(
           item['content:encoded'] || item.description || item.summary?._ || item.summary || rawTitle
         );
@@ -326,8 +388,13 @@ async function handleFetchNews(request: Request) {
         const extracted = await extractFullArticleFromUrl(itemLink, rawDesc);
 
         if (extracted.resolvedUrl !== itemLink) {
-          const existsResolved = await checkNewsArticleExists(extracted.resolvedUrl);
+          if (seenUrlsInRun.has(extracted.resolvedUrl)) {
+            results.duplicatesSkipped++;
+            continue;
+          }
+          const existsResolved = await checkNewsArticleExists(extracted.resolvedUrl, rawTitle);
           if (existsResolved) {
+            seenUrlsInRun.add(extracted.resolvedUrl);
             results.duplicatesSkipped++;
             continue;
           }
@@ -338,22 +405,30 @@ async function handleFetchNews(request: Request) {
           continue;
         }
 
-        // مکمل خبر کو اپنے الفاظ میں تحریر اور تجزیہ کے ساتھ مرتب کریں
+        const resolvedCategory = feed.autoClassify
+          ? inferSmartCategory(rawTitle, extracted.fullText, feed.category, feed.categoryUrdu)
+          : { category: feed.category, categoryUrdu: feed.categoryUrdu };
+
+        // مکمل خبر صاف اردو پیراگراف میں مرتب کریں
         const rewritten = await rewriteAndAnalyzeNews({
           rawTitle,
           fullArticleText: extracted.fullText,
           rawSnippet: rawDesc,
-          category: feed.category,
-          categoryUrdu: feed.categoryUrdu,
+          category: resolvedCategory.category,
+          categoryUrdu: resolvedCategory.categoryUrdu,
           sourceName: feed.name,
         });
+
+        seenUrlsInRun.add(itemLink);
+        if (extracted.resolvedUrl) seenUrlsInRun.add(extracted.resolvedUrl);
+        if (normalizedTitleKey) seenTitlesInRun.add(normalizedTitleKey);
 
         if (rewritten.usedAi) {
           results.aiEnhancedCount++;
         }
 
         const extractedImg = extractImageFromRssItem(item) || extracted.extractedImageUrl;
-        const imageUrl = extractedImg || CATEGORY_DEFAULT_IMAGES[feed.category] || CATEGORY_DEFAULT_IMAGES.pakistan;
+        const imageUrl = extractedImg || CATEGORY_DEFAULT_IMAGES[resolvedCategory.category] || CATEGORY_DEFAULT_IMAGES.pakistan;
         const publishedDate = item.pubDate ? new Date(item.pubDate).toISOString() : new Date().toISOString();
 
         const finalSourceUrl = extracted.resolvedUrl || itemLink;
@@ -363,7 +438,7 @@ async function handleFetchNews(request: Request) {
           slug: rewritten.slug,
           summary: rewritten.summary,
           content: rewritten.content,
-          category: feed.category,
+          category: resolvedCategory.category,
           image_url: imageUrl,
           source_name: feed.name,
           source_url: finalSourceUrl,
@@ -374,13 +449,13 @@ async function handleFetchNews(request: Request) {
           status: 'approved',
         });
 
-        if (feed.category === 'pakistan' || feed.category === 'azad-kashmir') {
+        if (resolvedCategory.category === 'pakistan' || resolvedCategory.category === 'azad-kashmir') {
           await insertNewsArticle({
             title: rewritten.title,
             slug: rewritten.slug,
             summary: rewritten.summary,
             content: rewritten.content,
-            category: feed.category === 'pakistan' ? 'پاکستان' : 'آزاد کشمیر',
+            category: resolvedCategory.category === 'pakistan' ? 'پاکستان' : 'آزاد کشمیر',
             image_url: imageUrl,
             source_name: feed.name,
             source_url: finalSourceUrl,
@@ -407,9 +482,14 @@ async function handleFetchNews(request: Request) {
     }
   }
 
+  } finally {
+    isFetchNewsRunning = false;
+    lastFetchNewsAt = Date.now();
+  }
+
   return NextResponse.json({
     success: true,
-    message: `خبریں مکمل تفصیل اور تجزیے کے ساتھ سنک ہو گئیں: ${results.articlesSaved} نئی خبریں محفوظ ہوئیں، ${results.duplicatesSkipped} پرانی خبریں چھوڑ دی گئیں۔`,
+    message: `خبریں مکمل تفصیل کے ساتھ سنک ہو گئیں: ${results.articlesSaved} نئی خبریں محفوظ ہوئیں، ${results.duplicatesSkipped} پرانی/دہری خبریں چھوڑ دی گئیں۔`,
     timestamp: new Date().toISOString(),
     durationMs: Date.now() - startTime,
     results,

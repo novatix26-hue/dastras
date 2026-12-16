@@ -63,6 +63,21 @@ function setStorage<T>(key: string, data: T) {
 // -------------------------------------------------------------
 // مضامین و خبریں (Articles) API سروسز
 // -------------------------------------------------------------
+function deduplicateByTitle<T extends { title?: string | null; source_url?: string | null }>(items: T[]): T[] {
+  const seen = new Set<string>();
+  const result: T[] = [];
+  for (const item of items) {
+    const titleKey = (item.title || '')
+      .replace(/[^\u0600-\u06FFa-zA-Z0-9]/g, '')
+      .toLowerCase();
+    const key = titleKey || (item.source_url || '');
+    if (key && seen.has(key)) continue;
+    if (key) seen.add(key);
+    result.push(item);
+  }
+  return result;
+}
+
 export async function getArticles(options?: string | {
   status?: 'approved' | 'all';
   category?: string;
@@ -81,7 +96,7 @@ export async function getArticles(options?: string | {
         .from('articles')
         .select('*')
         .order('published_at', { ascending: false })
-        .limit(limit);
+        .limit(limit + 15);
 
       if (status === 'approved') {
         query = query.or('status.eq.approved,status.is.null');
@@ -95,7 +110,7 @@ export async function getArticles(options?: string | {
 
       const { data, error } = await query;
       if (!error && data && data.length > 0) {
-        return data as Article[];
+        return deduplicateByTitle(data as Article[]).slice(0, limit);
       }
     } catch (e) {
       console.warn('Supabase fetch failed, falling back to local data', e);
@@ -521,7 +536,7 @@ export async function getNewsArticles(category?: string, limit: number = 30): Pr
 
       const { data, error } = await query;
       if (!error && data && data.length > 0) {
-        return data as NewsArticle[];
+        return deduplicateByTitle(data as NewsArticle[]).slice(0, limit);
       }
     } catch (e) {
       console.warn('Supabase news_articles fetch failed, fallback', e);
@@ -615,16 +630,24 @@ export async function getNewsArticleBySlug(slug: string): Promise<NewsArticle | 
   return null;
 }
 
-export async function checkNewsArticleExists(sourceUrl: string): Promise<boolean> {
+export async function checkNewsArticleExists(sourceUrl: string, title?: string): Promise<boolean> {
+  const cleanTitle = title?.replace(/\s*[-–|]\s*[^-–|]+$/, '').trim();
   if (isSupabaseConfigured && supabase) {
     try {
-      // چیک کریں کہ آیا یہ آرٹیکل articles یا news_articles میں موجود ہے
-      const [{ data: artData }, { data: newsData }] = await Promise.all([
+      const checks: PromiseLike<any>[] = [
         supabase.from('articles').select('id').eq('source_url', sourceUrl).limit(1),
         supabase.from('news_articles').select('id').eq('source_url', sourceUrl).limit(1),
-      ]);
+      ];
+      if (cleanTitle && cleanTitle.length >= 10) {
+        checks.push(supabase.from('articles').select('id').eq('title', cleanTitle).limit(1));
+        checks.push(supabase.from('news_articles').select('id').eq('title', cleanTitle).limit(1));
+      }
+      if (title && title !== cleanTitle && title.length >= 10) {
+        checks.push(supabase.from('articles').select('id').eq('title', title).limit(1));
+      }
 
-      if ((artData && artData.length > 0) || (newsData && newsData.length > 0)) {
+      const results = await Promise.all(checks);
+      if (results.some((r) => r?.data && r.data.length > 0)) {
         return true;
       }
     } catch (e) {
@@ -633,7 +656,7 @@ export async function checkNewsArticleExists(sourceUrl: string): Promise<boolean
   }
 
   const allNews = getStorage<NewsArticle[]>('news_articles', INITIAL_NEWS_ARTICLES);
-  return allNews.some((n) => n.source_url === sourceUrl);
+  return allNews.some((n) => n.source_url === sourceUrl || (cleanTitle && n.title === cleanTitle));
 }
 
 export async function insertArticleDirect(

@@ -59,13 +59,9 @@ export default function Navbar({ petrolPrice = 311, dieselPrice = 319, lpgPrice 
   ];
 
   const secondaryLinks = [
-    { href: '/quran', label: 'قرآن مجید آن لائن' },
-    { href: '/kids', label: 'بچوں کی کہانیاں' },
-    { href: '/petrol-prices', label: 'پٹرول و ڈیزل ریٹس' },
-    { href: '/currency-rates', label: 'کرنسی کنورٹر' },
-    { href: '/directory', label: 'رابطہ ڈائریکٹری' },
     { href: '/admissions', label: 'داخلے و جامعات' },
-    { href: '/jobs', label: 'پاکستان و کشمیر جابز' },
+    { href: '/directory', label: 'رابطہ ڈائریکٹری' },
+    { href: '/currency-rates', label: 'کرنسی کنورٹر' },
     { href: '/newspapers', label: 'قومی اخبارات' },
   ];
 
@@ -164,10 +160,10 @@ export default function Navbar({ petrolPrice = 311, dieselPrice = 319, lpgPrice 
             {/* سیکنڈری لنکس */}
             <div className="flex items-center gap-2">
               <Link
-                href="/kids"
+                href="/admissions"
                 className="text-xs font-bold text-yellow-300 hover:text-white px-2 py-1"
               >
-                بچوں کی دنیا
+                داخلے و جامعات
               </Link>
               <span className="text-emerald-700">|</span>
               <Link

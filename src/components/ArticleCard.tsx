@@ -1,7 +1,7 @@
 import React from 'react';
 import Link from 'next/link';
 import { Article } from '@/lib/types';
-import { formatUrduDate } from '@/lib/utils';
+import { formatUrduDate, cleanUrduSnippet } from '@/lib/utils';
 import { Calendar, Eye, User, ArrowLeft } from 'lucide-react';
 import OptimizedImage from '@/components/OptimizedImage';
 
@@ -64,7 +64,7 @@ export default function ArticleCard({ article, featured = false }: ArticleCardPr
               </h2>
             </Link>
             <p className="text-slate-600 text-sm sm:text-base line-clamp-3 mt-3 leading-relaxed">
-              {article.summary || article.content.slice(0, 150) + '...'}
+              {cleanUrduSnippet(article.summary || article.content, 175)}
             </p>
           </div>
           <div className="pt-4 border-t border-slate-100 flex items-center justify-between">
@@ -115,7 +115,7 @@ export default function ArticleCard({ article, featured = false }: ArticleCardPr
             </h3>
           </Link>
           <p className="text-slate-600 text-xs sm:text-sm line-clamp-2 mt-2 leading-relaxed">
-            {article.summary || article.content.slice(0, 100) + '...'}
+            {cleanUrduSnippet(article.summary || article.content, 130)}
           </p>
         </div>
         <div className="pt-3 border-t border-slate-100 flex items-center justify-between text-xs sm:text-sm">

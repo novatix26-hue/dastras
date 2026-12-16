@@ -221,7 +221,7 @@ export default async function NewsDetailPage({ params }: NewsDetailPageProps) {
         {news.source_url && (
           <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 text-sm text-slate-600 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <span>
-              یہ خبر خودکار طور پر اصل نیوز فیڈ سے وصول کر کے جدید صحافتی اصولوں کے مطابق مرتب کی گئی ہے۔
+              ماخذ و حوالہ: {news.source_name || 'مصدقہ نیوز پورٹل'}
             </span>
             <a
               href={news.source_url}

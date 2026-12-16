@@ -43,3 +43,21 @@ export function generateSlug(title: string): string {
     .slice(0, 80);
   return `${clean}-${Date.now().toString().slice(-4)}`;
 }
+
+// متن سے مکمل اور صاف مختصر اقتباس بنائیں (بغیر ادھورے ... کے)
+export function cleanUrduSnippet(text?: string | null, maxLen = 160): string {
+  if (!text) return "";
+  const cleaned = text.replace(/\s+/g, " ").replace(/\.{2,}$|…$/g, "").trim();
+  if (!cleaned) return "";
+  if (cleaned.length <= maxLen) {
+    return /[۔.؟!]$/.test(cleaned) ? cleaned : `${cleaned}۔`;
+  }
+  const slice = cleaned.slice(0, maxLen);
+  const lastPeriod = Math.max(slice.lastIndexOf("۔"), slice.lastIndexOf("."));
+  if (lastPeriod > maxLen * 0.45) {
+    return slice.slice(0, lastPeriod + 1).trim();
+  }
+  const lastSpace = slice.lastIndexOf(" ");
+  const safe = (lastSpace > maxLen * 0.5 ? slice.slice(0, lastSpace) : slice).trim();
+  return /[۔.؟!]$/.test(safe) ? safe : `${safe}۔`;
+}
