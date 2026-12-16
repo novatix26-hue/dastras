@@ -1,4 +1,4 @@
-name: Automated News & Admissions Sync Cron (Every 15 Mins)
+name: Automated News, Admissions & Jobs Sync Cron (Every 15 Mins)
 
 on:
   schedule:
@@ -16,3 +16,6 @@ jobs:
       - name: Sync Live University Admissions
         run: |
           curl -s -X POST "https://dastras-five.vercel.app/api/admissions/sync" || echo "Admissions API pinged"
+      - name: Sync Live Pakistan & AJK Jobs
+        run: |
+          curl -s -X POST "https://dastras-five.vercel.app/api/jobs/sync" || echo "Jobs API pinged"

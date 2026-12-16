@@ -86,6 +86,11 @@ export default function Footer() {
                 </Link>
               </li>
               <li>
+                <Link href="/jobs" className="hover:text-emerald-400 transition-colors font-bold text-amber-300">
+                  پاکستان و آزاد کشمیر جابز
+                </Link>
+              </li>
+              <li>
                 <Link href="/newspapers" className="hover:text-emerald-400 transition-colors">
                   قومی روزنامے و ای پیپرز
                 </Link>

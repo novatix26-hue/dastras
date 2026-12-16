@@ -120,6 +120,36 @@ export interface Admission {
   created_at?: string;
 }
 
+export type JobRegion =
+  | 'آزاد کشمیر'
+  | 'اسلام آباد'
+  | 'پنجاب'
+  | 'سندھ'
+  | 'خیبر پختونخوا'
+  | 'بلوچستان'
+  | 'گلگت بلتستان'
+  | 'پاکستان';
+
+export type JobSector = 'سرکاری' | 'نجی';
+
+export interface Job {
+  id: string;
+  title: string;
+  organization: string;
+  region: JobRegion;
+  city?: string | null;
+  sector: JobSector;
+  vacancies?: string | null;
+  newspaper?: string | null;
+  posted_date?: string | null;
+  deadline?: string | null;
+  apply_url: string;
+  description?: string | null;
+  is_active: boolean;
+  source_feed?: string | null;
+  created_at?: string;
+}
+
 export interface Newspaper {
   id: string;
   name: string;
