@@ -57,9 +57,9 @@ const BOILERPLATE_PATTERNS: RegExp[] = [
   /^Live latest Urdu news/i,
   /^پہلا صفحہ\s+بریتھ پاکستان/,
   /^سیکشن\s+صفحۂ اول/,
-  /Hide from Homepage/i,
+  /Hide from Homepage|Show on Homepage/i,
   /copyright:\s*show/i,
-  /^title:\s*/i,
+  /^(?:SEO\s+)?title:\s*/i,
 ];
 
 export function stripHtml(html: unknown): string {
@@ -380,8 +380,8 @@ export function stripUnnecessaryNewsSuffix(text: string): string {
   return text
     .replace(EXTRA_END_BOILERPLATE_REGEX, '')
     .replace(/\s*\([^)]*ڈیسک\s*—\s*ماخذ:[^)]*\)\s*$/g, '')
-    .replace(/\n*\s*title:[\s\S]*?Hide from Homepage\s*/gi, '')
-    .replace(/\s*copyright:\s*show[\s\S]*?Hide from Homepage\s*/gi, '')
+    .replace(/\n*\s*(?:SEO\s+)?title:[\s\S]*?(?:Hide from Homepage|Show on Homepage)\s*$/gi, '')
+    .replace(/\s*copyright:\s*show[\s\S]*?(?:Hide from Homepage|Show on Homepage)\s*$/gi, '')
     .trim();
 }
 
