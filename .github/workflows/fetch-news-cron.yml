@@ -1,4 +1,4 @@
-name: Automated News Fetch Cron (Every 15 Mins)
+name: Automated News & Admissions Sync Cron (Every 15 Mins)
 
 on:
   schedule:
@@ -12,4 +12,7 @@ jobs:
     steps:
       - name: Ping News Fetch API
         run: |
-          curl -s -X POST "https://dastras-five.vercel.app/api/cron/fetch-news?key=dastaras_cron_secret_2026" -H "x-cron-secret: dastaras_cron_secret_2026" || echo "API pinged"
+          curl -s -X POST "https://dastras-five.vercel.app/api/cron/fetch-news?key=dastaras_cron_secret_2026" -H "x-cron-secret: dastaras_cron_secret_2026" || echo "News API pinged"
+      - name: Sync Live University Admissions
+        run: |
+          curl -s -X POST "https://dastras-five.vercel.app/api/admissions/sync" || echo "Admissions API pinged"

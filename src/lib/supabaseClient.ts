@@ -329,9 +329,21 @@ export async function getUniversities(): Promise<University[]> {
 // داخلہ اشتہارات (Admissions) سروسز
 // -------------------------------------------------------------
 export async function getAdmissions(): Promise<Admission[]> {
+  const todayPkt = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Karachi',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
+
   if (isSupabaseConfigured && supabase) {
     try {
-      const { data, error } = await supabase.from('admissions').select('*').eq('is_active', true).order('deadline', { ascending: true });
+      const { data, error } = await supabase
+        .from('admissions')
+        .select('*')
+        .eq('is_active', true)
+        .or(`deadline.gte.${todayPkt},deadline.is.null`)
+        .order('deadline', { ascending: true });
       if (!error && data && data.length > 0) {
         return data as Admission[];
       }
@@ -339,7 +351,9 @@ export async function getAdmissions(): Promise<Admission[]> {
       console.warn('Supabase admissions fetch failed, fallback', e);
     }
   }
-  return getStorage<Admission[]>('admissions', INITIAL_ADMISSIONS);
+  return getStorage<Admission[]>('admissions', INITIAL_ADMISSIONS).filter(
+    (a) => !a.deadline || a.deadline >= todayPkt
+  );
 }
 
 export async function addAdmission(adm: Omit<Admission, 'id'>): Promise<Admission> {

@@ -39,21 +39,36 @@ export default function AdmissionsPage() {
   const { showToast } = useToast();
 
   useEffect(() => {
+    let active = true;
     async function load() {
       try {
         const [adms, unies] = await Promise.all([
           getAdmissions(),
           getUniversities(),
         ]);
+        if (!active) return;
         setAdmissions(adms);
         setUniversities(unies);
+        setLoading(false);
+
+        // پس منظر میں خودکار تازہ ترین داخلوں کی جانچ اور فوری اپڈیٹ
+        fetch('/api/admissions/sync', { cache: 'no-store' })
+          .then((res) => res.json())
+          .then((syncData) => {
+            if (active && syncData?.success && Array.isArray(syncData.admissions) && syncData.admissions.length > 0) {
+              setAdmissions(syncData.admissions);
+            }
+          })
+          .catch(() => {});
       } catch (err) {
         console.error('Failed to load admissions/universities:', err);
-      } finally {
-        setLoading(false);
+        if (active) setLoading(false);
       }
     }
     load();
+    return () => {
+      active = false;
+    };
   }, []);
 
   const handleManualSync = async () => {
@@ -62,9 +77,13 @@ export default function AdmissionsPage() {
       const res = await fetch('/api/admissions/sync', { method: 'POST' });
       const data = await res.json();
       if (data.success) {
-        showToast('خودکار فیڈ سے داخلے کامیابی کے ساتھ اپ ڈیٹ ہو گئے!', 'success');
-        const fresh = await getAdmissions();
-        setAdmissions(fresh);
+        showToast(data.message || 'خودکار فیڈ سے داخلے کامیابی کے ساتھ اپ ڈیٹ ہو گئے!', 'success');
+        if (Array.isArray(data.admissions) && data.admissions.length > 0) {
+          setAdmissions(data.admissions);
+        } else {
+          const fresh = await getAdmissions();
+          setAdmissions(fresh);
+        }
       } else {
         showToast('فیڈ سنک کرنے میں دشواری پیش آئی۔', 'error');
       }
