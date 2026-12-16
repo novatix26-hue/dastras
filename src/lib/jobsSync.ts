@@ -202,7 +202,7 @@ function inferCityFromText(text: string, forcedCity?: string): string | null {
   return null;
 }
 
-async function fetchWithTimeout(url: string, timeoutMs = 8000): Promise<Response> {
+async function fetchWithTimeout(url: string, timeoutMs = 5500): Promise<Response> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -225,7 +225,7 @@ async function scrapeIlmkidunyaJobsUrl(
 ): Promise<LiveJobCandidate[]> {
   const results: LiveJobCandidate[] = [];
   try {
-    const res = await fetchWithTimeout(url, 8000);
+    const res = await fetchWithTimeout(url, 5500);
     if (!res.ok) return results;
     const html = await res.text();
     const $ = cheerio.load(html);
@@ -299,7 +299,7 @@ async function scrapeIlmkidunyaJobsUrl(
 async function scrapeJobsAlert(todayIso: string): Promise<LiveJobCandidate[]> {
   const results: LiveJobCandidate[] = [];
   try {
-    const res = await fetchWithTimeout('https://jobsalert.pk/', 8000);
+    const res = await fetchWithTimeout('https://jobsalert.pk/', 5500);
     if (!res.ok) return results;
     const html = await res.text();
     const $ = cheerio.load(html);
@@ -361,7 +361,7 @@ async function scrapePakistanJobsBank(
   const results: LiveJobCandidate[] = [];
   const minRecentPostedIso = addDaysIso(todayIso, -21);
   try {
-    const res = await fetchWithTimeout(url, 8000);
+    const res = await fetchWithTimeout(url, 5500);
     if (!res.ok) return results;
     const html = await res.text();
     const $ = cheerio.load(html);
@@ -475,7 +475,7 @@ export async function syncLiveJobs(options: { force?: boolean } = {}): Promise<{
   const dedupedMap = new Map<string, LiveJobCandidate>();
 
   for (const item of combined) {
-    const dedupeKey = `${item.organization.toLowerCase().slice(0, 35)}::${item.title.toLowerCase().slice(0, 40)}`;
+    const dedupeKey = `${item.organization.toLowerCase().slice(0, 35)}::${item.title.toLowerCase().slice(0, 40)}::${item.region}::${item.city || ''}`;
     if (!dedupedMap.has(dedupeKey)) {
       dedupedMap.set(dedupeKey, item);
     }
@@ -483,15 +483,15 @@ export async function syncLiveJobs(options: { force?: boolean } = {}): Promise<{
 
   const deduped = Array.from(dedupedMap.values())
     .sort((a, b) => {
-      // آزاد کشمیر اور تازہ ترین اشاعتوں کو ترجیح دیں
+      // آزاد کشمیر کی فعال جابز کبھی بھی کیپ کی وجہ سے کٹ نہ ہوں
+      if (a.region === 'آزاد کشمیر' && b.region !== 'آزاد کشمیر') return -1;
+      if (b.region === 'آزاد کشمیر' && a.region !== 'آزاد کشمیر') return 1;
       const dateA = a.posted_date || '0000-00-00';
       const dateB = b.posted_date || '0000-00-00';
       if (dateA !== dateB) return dateB.localeCompare(dateA);
-      if (a.region === 'آزاد کشمیر' && b.region !== 'آزاد کشمیر') return -1;
-      if (b.region === 'آزاد کشمیر' && a.region !== 'آزاد کشمیر') return 1;
       return (a.deadline || '9999-12-31').localeCompare(b.deadline || '9999-12-31');
     })
-    .slice(0, 75);
+    .slice(0, 85);
 
   const mappedJobs: Job[] = deduped.map((item, idx) => ({
     id: `live-job-${idx}-${Buffer.from(item.apply_url).toString('base64').replace(/[^a-zA-Z0-9]/g, '').slice(0, 12)}`,
