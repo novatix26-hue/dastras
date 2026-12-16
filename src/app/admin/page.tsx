@@ -430,7 +430,11 @@ export default function AdminPage() {
         body: JSON.stringify({ action: 'reset', email: adminEmail.trim() }),
       });
       const data = await res.json();
-      showToast(data.message || 'ری سیٹ لنک ای میل کر دیا گیا ہے۔', 'success');
+      if (res.ok && data.success) {
+        showToast(data.message || 'ری سیٹ لنک ای میل کر دیا گیا ہے۔', 'success');
+      } else {
+        showToast(data.message || 'ای میل بھیجنے میں خرابی پیش آئی۔', 'error');
+      }
     } catch {
       showToast('ای میل بھیجنے میں خرابی پیش آئی۔', 'error');
     } finally {

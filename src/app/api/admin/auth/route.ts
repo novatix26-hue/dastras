@@ -37,9 +37,26 @@ export async function POST(request: Request) {
     if (action === 'reset') {
       if (email && isAllowedAdminEmail(email)) {
         const origin = new URL(request.url).origin;
-        await supabase.auth.resetPasswordForEmail(email, {
+        const { error: resetErr } = await supabase.auth.resetPasswordForEmail(email, {
           redirectTo: `${origin}/admin`,
         });
+        if (resetErr) {
+          const msg = resetErr.message?.toLowerCase() || '';
+          if (msg.includes('rate') || resetErr.status === 429) {
+            return NextResponse.json(
+              {
+                success: false,
+                message:
+                  'Supabase کی فی گھنٹہ ای میل بھیجنے کی حد (2 ای میلز فی گھنٹہ) پوری ہو چکی ہے۔ براہ کرم ۱ گھنٹے بعد کوشش کریں یا پہلے موصول ہونے والی ای میل کا لنک کاپی کر کے استعمال کریں۔',
+              },
+              { status: 429 }
+            );
+          }
+          return NextResponse.json(
+            { success: false, message: `ای میل بھیجنے میں خرابی: ${resetErr.message}` },
+            { status: 400 }
+          );
+        }
       }
       return NextResponse.json({
         success: true,
